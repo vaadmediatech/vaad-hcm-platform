@@ -24,6 +24,7 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+.env.bootstrap
 
 # =========================
 # IDE / Editors
@@ -51,3 +52,10 @@ server/hr_platform_backup.dump
 server/*.backup
 server/schema-diff.txt
 /chema-diff.txt
+
+
+// =========================
+# Docker Environment Variables      
+.env.docker
+.env.docker.*
+!.env.docker.example
