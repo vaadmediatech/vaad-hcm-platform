@@ -19,12 +19,14 @@ import payslipsRouter from './modules/payslips/payslips.route.ts';
 
 const app = express();
 
+
 const allowedOrigins = [
-  "http://localhost:5173",
-  "https://hr.vaad.com.ng",
-  "https://vaad-hcm-platform.vercel.app",
   process.env.CLIENT_URL,
+  ...(process.env.NODE_ENV !== 'production'
+    ? ['http://localhost:5173']
+    : []),
 ].filter((origin): origin is string => Boolean(origin));
+
 
 app.use(
   cors({
@@ -64,10 +66,10 @@ app.use("/api/payslips", payslipsRouter);
 
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
-app.use(errorHandler)
-
 app.get('/', (_req, res) => {
     res.send('Api is working perfectly');
 })
+
+app.use(errorHandler)
 
 export default app;
