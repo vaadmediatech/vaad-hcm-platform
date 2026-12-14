@@ -21,28 +21,26 @@ const app = express();
 
 
 const allowedOrigins = [
-  process.env.CLIENT_URL,
+  process.env.CLIENT_URL?.trim().replace(/\/$/, ''),
   ...(process.env.NODE_ENV !== 'production'
-    ? ['http://localhost:5173']
+    ? ['http://localhost:8080', 'http://127.0.0.1:8080']
     : []),
 ].filter((origin): origin is string => Boolean(origin));
-
 
 app.use(
   cors({
     origin: (origin, callback) => {
-   
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-
+      
       return callback(new Error(`CORS blocked: ${origin}`));
     },
-    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
     optionsSuccessStatus: 204,
-  })
+  }),
 );
 
 app.use(express.json())
