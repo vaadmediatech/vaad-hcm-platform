@@ -25,8 +25,6 @@ export const leaveBalanceResetJob = async () => {
             },
         });
 
-        console.log("Employees:", employees);
-
         // Process each employee
         for (const employee of employees) {
             await prisma.$transaction(async (tx) => {

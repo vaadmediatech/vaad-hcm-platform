@@ -1,4 +1,4 @@
-import { api } from "@/lib";
+import { api, UPLOAD_TIMEOUT_MS } from "@/lib";
 import type { CreateDocumentTypeDto, DeleteDocumentTypePayload, DeleteDocumentTypeResponse, DocsFilters, DocumentDetails, DocumentsResponse, DocumentStatsResponse, DocumentType, DocumentTypeFilters, DocumentTypeResponse, EmployeeDocument, ExpiringDocumentsResponse, GetDocumentTypesResponse, MyDocument, MyDocumentsResponse, MyDocumentStats, RecentDocumentsResponse, UpdateDocumentTypePayload, UpdateDocumentTypeStatusPayload, UploadDocumentPayload } from "../types/documents.types";
 import type { ApiResponse } from "@/features/employees/types/employee.types";
 
@@ -89,7 +89,8 @@ export const uploadEmployeeDocument = async (
 
   const response = await api.post<EmployeeDocument>(
     `/api/documents/employee/${data.employeeId}`,
-    formData
+    formData,
+    { timeout: UPLOAD_TIMEOUT_MS }
   );
 
   return response.data;

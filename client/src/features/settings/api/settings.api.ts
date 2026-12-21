@@ -1,4 +1,4 @@
-import { api } from "@/lib";
+import { api, UPLOAD_TIMEOUT_MS } from "@/lib";
 import type { OrganizationResponse, UpdateMyProfilePayload, UpdateMyProfileResponse, UpdateOrganizationPayload, UpdateOrganizationResponse } from "../types/settings.types";
 
 export const updateMyProfile = async (data: UpdateMyProfilePayload): Promise<UpdateMyProfileResponse> => {
@@ -38,7 +38,8 @@ export const updateMyProfileAvatar = async (file: File): Promise<UpdateMyProfile
 
   const response = await api.patch<UpdateMyProfileResponse>(
     "/api/settings/profile/avatar",
-    formData
+    formData,
+    { timeout: UPLOAD_TIMEOUT_MS }
   );
 
   return response.data;

@@ -4,6 +4,7 @@ import { AppError } from "../../errors/appError.ts";
 import { calculateWorkingDays } from "../../utils/date.utils.ts";
 import { User } from "../employees/employee.service.ts";
 import { getPresignedUrl } from "../../config/storage.ts";
+import { assertCanAccessEmployee } from "../../utils/access.ts";
 import { DateTime } from "luxon";
 import { CreateLeaveTypes, DeleteLeaveType, GetLeaveRequestsInput, LeaveBalanceFilters, SubmitLeaveRequestType, UpdateLeaveTypes } from "./leave.types.ts";
 
@@ -347,9 +348,9 @@ export const getLeaveTypes = async (id: string, user: { id: string; role: string
         throw new AppError("Leave not found", 404, "LEAVE_NOT_FOUND");
     }
 
-    const isAdmin = user.role = 'admin'
+    const isAdminOrHR = user.role === "admin" || user.role === "hr";
 
-    if (!isAdmin) {
+    if (!isAdminOrHR) {
         throw new AppError("Forbidden", 403, "FORBIDDEN");
     }
 
@@ -981,7 +982,10 @@ export const getLeaveRequests = async ({
     };
 };
 
-export const getLeaveRequestById = async (id: string) => {
+export const getLeaveRequestById = async (
+    id: string,
+    user: { id: string; role: string }
+) => {
     const leaveRequest = await prisma.leaveRequest.findUnique({
         where: {
             id,
@@ -1052,6 +1056,8 @@ export const getLeaveRequestById = async (id: string) => {
             "LEAVE_REQUEST_NOT_FOUND"
         );
     }
+
+    await assertCanAccessEmployee(user, leaveRequest.employee_id);
 
     // Generate presigned avatar URL
     const avatarUrl = leaveRequest.employee.avatar_url
@@ -1620,6 +1626,23 @@ export const approveOrRejectRequest = async (
         );
     }
 
+    if (role !== "admin" && role !== "hr" && role !== "manager") {
+        throw new AppError(
+            "You are not allowed to review leave requests",
+            403,
+            "FORBIDDEN"
+        );
+    }
+
+    // Nobody may approve or reject their own leave request
+    if (leaveRequest.employee_id === managerId) {
+        throw new AppError(
+            "You cannot review your own leave request",
+            403,
+            "FORBIDDEN"
+        );
+    }
+
     // Managers can only approve/reject requests from their employees
     if (role === "manager") {
         if (leaveRequest.employee.manager_id !== managerId) {
@@ -1656,20 +1679,24 @@ export const approveOrRejectRequest = async (
                 );
             }
 
-            await tx.leaveBalance.update({
-                where: {
-                    employee_id_leave_type_id_year: {
-                        employee_id: leaveRequest.employee_id,
-                        leave_type_id: leaveRequest.leave_type_id,
-                        year,
+            // pending_days is only incremented on submit for leave types
+            // that require a balance, so only release it for those.
+            if (leaveRequest.leaveType.requires_balance) {
+                await tx.leaveBalance.update({
+                    where: {
+                        employee_id_leave_type_id_year: {
+                            employee_id: leaveRequest.employee_id,
+                            leave_type_id: leaveRequest.leave_type_id,
+                            year,
+                        },
                     },
-                },
-                data: {
-                    pending_days: {
-                        decrement: leaveRequest.total_days,
+                    data: {
+                        pending_days: {
+                            decrement: leaveRequest.total_days,
+                        },
                     },
-                },
-            });
+                });
+            }
 
             return await tx.leaveRequest.update({
                 where: {

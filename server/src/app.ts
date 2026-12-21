@@ -19,6 +19,12 @@ import payslipsRouter from './modules/payslips/payslips.route.ts';
 
 const app = express();
 
+// The API runs behind a reverse proxy (nginx / load balancer), so read the
+// real client IP from X-Forwarded-For — but only when the request comes from
+// a loopback or private-network proxy, so public clients can't spoof it.
+// Override with TRUST_PROXY (e.g. "1" for one hop) if your setup differs.
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal');
+
 
 const allowedOrigins = [
   process.env.CLIENT_URL?.trim().replace(/\/$/, ''),

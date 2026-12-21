@@ -200,10 +200,10 @@ export const getEmployeeSalaryHistoryController = async (
         );
     }
 
-    if (
-        user.role === "employee" &&
-        user.id !== employeeId
-    ) {
+    // Salary is confidential: only admin/HR, or the employee themselves.
+    const isHrOrAdmin = user.role === "admin" || user.role === "hr";
+
+    if (!isHrOrAdmin && user.id !== employeeId) {
         throw new AppError(
             "You are not authorized to view this salary history.",
             403,

@@ -29,13 +29,13 @@ leaveRouter.post("/request", authenticate, asyncHandler(submitLeaveRequestsContr
 leaveRouter.get("/request/:id", authenticate, asyncHandler(getLeaveRequestByIdController));
 
 leaveRouter.patch("/:id/cancel", authenticate, asyncHandler(cancelRequestController));
-leaveRouter.patch("/:id", authenticate, asyncHandler(approveOrRejectRequestController));
+leaveRouter.patch("/:id", authenticate, requireRoles("admin", "hr", "manager"), asyncHandler(approveOrRejectRequestController));
 
 // GET ONE LEAVE TYPE
 // Keep this LAST because /:id is a catch-all for one-segment GET routes
 leaveRouter.get("/:id", authenticate, requireRoles("admin", "hr"), asyncHandler(getLeaveTypesController));
 leaveRouter.patch("/types/:id",authenticate, requireRoles("admin", "hr"), asyncHandler(updateLeaveTypesController));
-leaveRouter.delete("/types/:id",authenticate,asyncHandler(deleteLeaveTypesController));
+leaveRouter.delete("/types/:id",authenticate, requireRoles("admin", "hr"), asyncHandler(deleteLeaveTypesController));
 
 
 export default leaveRouter;

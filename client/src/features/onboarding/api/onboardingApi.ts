@@ -1,4 +1,4 @@
-import { api } from "@/lib";
+import { api, UPLOAD_TIMEOUT_MS } from "@/lib";
 import type { OnboardingMaterialResponse, OnboardingMaterialsResponse } from "../types/onboarding.types";
 
 
@@ -10,7 +10,8 @@ export const getOnboardingMaterials = async (): Promise<OnboardingMaterialsRespo
 
 export const createOnboardingMaterial = async (formData: FormData): Promise<OnboardingMaterialResponse> => {
   const response = await api.post<OnboardingMaterialResponse>("/api/onboarding/materials",
-    formData
+    formData,
+    { timeout: UPLOAD_TIMEOUT_MS }
   );
 
   return response.data;
@@ -20,7 +21,8 @@ export const createOnboardingMaterial = async (formData: FormData): Promise<Onbo
 export const updateOnboardingMaterial = async ( id: string,formData: FormData): Promise<OnboardingMaterialResponse> => {
   const response = await api.patch<OnboardingMaterialResponse>(
      `/api/onboarding/materials/${id}`,
-    formData
+    formData,
+    { timeout: UPLOAD_TIMEOUT_MS }
   );
 
   return response.data;

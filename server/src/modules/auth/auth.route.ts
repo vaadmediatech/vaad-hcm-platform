@@ -6,6 +6,7 @@ import {
   refreshAccessTokenController
 } from './auth.controller.ts';
 import { authenticate } from '../../middlewares/auth.ts';
+import { loginAccountLimiter, loginIpLimiter } from '../../middlewares/rateLimit.ts';
 
 const authRouter = Router();
 
@@ -36,7 +37,7 @@ const authRouter = Router();
  *       200:
  *         description: Login successful
  */
-authRouter.post('/login', loginUserController);
+authRouter.post('/login', loginIpLimiter, loginAccountLimiter, loginUserController);
 
 /**
  * @openapi

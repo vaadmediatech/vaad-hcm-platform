@@ -202,6 +202,16 @@ export const uploadEmployeeDocumentController = async (req: Request, res: Respon
         });
     }
 
+    // Admin/HR may upload for anyone; everyone else only for themselves.
+    const isHrOrAdmin = req.user.role === "admin" || req.user.role === "hr";
+
+    if (!isHrOrAdmin && req.user.id !== employeeId) {
+        return res.status(403).json({
+            success: false,
+            message: "You can only upload documents to your own profile",
+        });
+    }
+
     const uploadedBy = req.user.id;
     const document = await uploadDocument({
         employeeId,
@@ -361,7 +371,7 @@ export const getDocumentByIdController = async (
 ) => {
     const { documentId } = documentIdSchema.parse(req.params);
 
-    const document = await getDocumentById(documentId);
+    const document = await getDocumentById(documentId, req.user!);
 
     return res.status(200).json({
         success: true,

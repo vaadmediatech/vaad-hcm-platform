@@ -20,6 +20,14 @@ async function startServer() {
             console.log(`Server is running on port ${PORT}`);
         });
 
+        // Register scheduled jobs (importing a job file schedules it).
+        // Set ENABLE_CRON_JOBS=false on extra instances so jobs run once.
+        if (process.env.ENABLE_CRON_JOBS !== 'false') {
+            await import('./jobs/leaveBalance.job.ts');
+            await import('./jobs/documentExpiry.job.ts');
+            console.log('Scheduled jobs registered');
+        }
+
     } catch (err) {
         console.error('Failed to start server:', err);
         process.exit(1);

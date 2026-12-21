@@ -54,8 +54,25 @@ server/schema-diff.txt
 /chema-diff.txt
 
 
-// =========================
-# Docker Environment Variables      
+# =========================
+# Docker Environment Variables
 .env.docker
 .env.docker.*
 !.env.docker.example
+
+
+# Security credentials
+*.pem
+*.key
+*.p12
+*.pfx
+service-account*.json
+credentials*.json
+
+# Next.js
+.next/
+
+# Local archives and deployment backups
+*.tar
+*.tar.gz
+*.zip
