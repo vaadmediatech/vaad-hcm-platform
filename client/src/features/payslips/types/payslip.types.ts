@@ -46,3 +46,12 @@ export type PayslipDownloadResult = {
     downloadUrl: string;
     expiresIn: number;
 };
+
+export type MyPayslip = {
+    payslipId: string;
+    month: number;
+    year: number;
+    grossPay: string;
+    netPay: string;
+    generatedAt: string | null;
+};

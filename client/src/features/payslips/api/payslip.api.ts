@@ -1,6 +1,7 @@
 import { api } from "@/lib";
 import type {
     GeneratePayslipsResult,
+    MyPayslip,
     GetPayrollPayslipsParams,
     PayrollPayslipsResult,
     PayslipApiResponse,
@@ -34,6 +35,14 @@ export const getPayslipDownloadApi = async (
 ): Promise<PayslipDownloadResult> => {
     const { data } = await api.get<PayslipApiResponse<PayslipDownloadResult>>(
         `/api/payslips/${encodeURIComponent(payslipId)}/download`
+    );
+
+    return data.data;
+};
+
+export const getMyPayslipsApi = async (): Promise<MyPayslip[]> => {
+    const { data } = await api.get<PayslipApiResponse<MyPayslip[]>>(
+        "/api/payslips/me"
     );
 
     return data.data;

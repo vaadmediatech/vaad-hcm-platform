@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 
 import { AppError } from "../../errors/appError.ts";
-import { generatePayrollPayslips, getPayslipDownload, listPayrollPayslips } from "./payslip.service.ts";
+import { generatePayrollPayslips, getPayslipDownload, listMyPayslips, listPayrollPayslips } from "./payslip.service.ts";
 
 
 
@@ -78,6 +78,23 @@ export const listPayrollPayslipsController = async (
 };
 
 
+export const listMyPayslipsController = async (req: Request, res: Response) => {
+    if (!req.user) {
+        throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
+    }
+
+    const payslips = await listMyPayslips(req.user.id);
+
+    return res
+        .set("Cache-Control", "private, no-store")
+        .status(200)
+        .json({
+            success: true,
+            message: "Your payslips retrieved successfully.",
+            data: payslips,
+        });
+};
+
 export const downloadPayslipController = async (req: Request, res: Response) => {
     const { payslipId } = req.params;
 
@@ -85,7 +102,11 @@ export const downloadPayslipController = async (req: Request, res: Response) => 
         throw new AppError("Invalid payslip ID.", 400, "INVALID_PAYSLIP_ID");
     }
 
-    const result = await getPayslipDownload(payslipId);
+    if (!req.user) {
+        throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
+    }
+
+    const result = await getPayslipDownload(payslipId, req.user);
 
     return res
         .set("Cache-Control", "private, no-store")

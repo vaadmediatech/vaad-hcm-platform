@@ -186,14 +186,68 @@ export const listPayrollPayslips = async (
     };
 };
 
-export const getPayslipDownload = async (payslipId: string) => {
+/**
+ * The requesting user's own payslips, newest first. Only payslips whose PDF
+ * has been generated (which happens once a payroll is processed) are listed.
+ */
+export const listMyPayslips = async (employeeId: string) => {
+    const payslips = await prisma.payslip.findMany({
+        where: {
+            storageKey: { not: null },
+            payrollEmployee: { employeeId },
+        },
+        select: {
+            id: true,
+            generatedAt: true,
+            payrollEmployee: {
+                select: {
+                    netPay: true,
+                    grossPay: true,
+                    payroll: { select: { month: true, year: true } },
+                },
+            },
+        },
+    });
+
+    return payslips
+        .map(({ id, generatedAt, payrollEmployee }) => ({
+            payslipId: id,
+            month: payrollEmployee.payroll.month,
+            year: payrollEmployee.payroll.year,
+            grossPay: payrollEmployee.grossPay.toFixed(2),
+            netPay: payrollEmployee.netPay.toFixed(2),
+            generatedAt,
+        }))
+        .sort((a, b) => b.year - a.year || b.month - a.month);
+};
+
+export const getPayslipDownload = async (
+    payslipId: string,
+    user: { id: string; role: string }
+) => {
     const payslip = await prisma.payslip.findUnique({
         where: { id: payslipId },
-        select: { id: true, storageKey: true },
+        select: {
+            id: true,
+            storageKey: true,
+            payrollEmployee: { select: { employeeId: true } },
+        },
     });
 
     if (!payslip) {
         throw new AppError("Payslip not found.", 404, "PAYSLIP_NOT_FOUND");
+    }
+
+    // Payslips are confidential: admin/HR may download any; everyone else
+    // (managers included) only their own.
+    const isHrOrAdmin = user.role === "admin" || user.role === "hr";
+
+    if (!isHrOrAdmin && payslip.payrollEmployee.employeeId !== user.id) {
+        throw new AppError(
+            "You can only download your own payslips.",
+            403,
+            "FORBIDDEN"
+        );
     }
 
     if (!payslip.storageKey) {

@@ -10,6 +10,7 @@ import AdditionalEarnings from "@/features/salary/components/AdditionalEarnings"
 import { useMySalary } from "@/features/salary/hooks/useMySalary";
 import SalaryHistory from "./salary-history/SalaryHistory";
 import SalaryHistoryDetailsModal from "./salary-history/SalaryHistoryDetailsModal";
+import MyPayslips from "@/features/payslips/components/MyPayslips";
 
 import type { EmployeeSalaryHistory } from "@/features/salary/types/salary.types";
 
@@ -78,6 +79,9 @@ const MySalaryStructure = () => {
           </p>
         </div>
       )}
+
+      {/* Payslips (shown even without a current salary structure) */}
+      <MyPayslips />
 
       {/* Salary History */}
       {salary?.employeeId && (
