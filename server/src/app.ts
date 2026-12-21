@@ -28,9 +28,8 @@ app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, linklocal, uniquelo
 
 const allowedOrigins = [
   process.env.CLIENT_URL?.trim().replace(/\/$/, ''),
-  ...(process.env.NODE_ENV !== 'production'
-    ? ['http://localhost:8080', 'http://127.0.0.1:8080']
-    : []),
+  'http://localhost:8080',
+  'http://127.0.0.1:8080',
 ].filter((origin): origin is string => Boolean(origin));
 
 app.use(
