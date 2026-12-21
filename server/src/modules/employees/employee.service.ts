@@ -786,8 +786,13 @@ export const updateEmployee = async ({
     }
 
     // Validate the fields the current user is allowed to update.
-    const allowedFields =
-        isAdmin || isHR ? employeeFields : selfAllowedFields;
+    // HR gets the full field list for other employees only; on their own
+    // record they are limited to self-service fields like everyone else.
+    const canEditAllFields = isAdmin || (isHR && !isSelf);
+
+    const allowedFields = canEditAllFields
+        ? employeeFields
+        : selfAllowedFields;
 
     const invalidFields = Object.keys(data).filter(
         (key) => !allowedFields.includes(key)
@@ -1224,6 +1229,14 @@ export const deactivateEmployee = async (id: string, user: User) => {
         throw new AppError("Forbidden", 403, "FORBIDDEN");
     }
 
+    if (isHR && employee.id === user.id) {
+        throw new AppError(
+            "HR cannot change their own employment status",
+            403,
+            "SELF_EDIT_FORBIDDEN"
+        );
+    }
+
     if (!isAdmin && !isHR && !isManager) {
         throw new AppError("Forbidden", 403, "FORBIDDEN");
     }
@@ -1318,6 +1331,14 @@ export const terminateEmployee = async (id: string, user: User) => {
     // Check permissions before making changes.
     if (isManager && employee.manager_id !== user.id) {
         throw new AppError("Forbidden", 403, "FORBIDDEN");
+    }
+
+    if (isHR && employee.id === user.id) {
+        throw new AppError(
+            "HR cannot change their own employment status",
+            403,
+            "SELF_EDIT_FORBIDDEN"
+        );
     }
 
     if (!isAdmin && !isHR && !isManager) {

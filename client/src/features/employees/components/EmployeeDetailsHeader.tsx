@@ -90,8 +90,11 @@ const EmployeeDetailsHeader = ({
 
   const user = useAuthStore((state) => state.user);
 
+  // HR can't manage their own record here (status, full edit); they use
+  // My Profile like everyone else. Enforced on the server too.
   const canManageEmployee =
-    user?.role === "admin" || user?.role === "hr";
+    user?.role === "admin" ||
+    (user?.role === "hr" && user.id !== employee.id);
 
   const fullName = employee.full_name;
 
