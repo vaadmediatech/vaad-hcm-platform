@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { ChevronDown } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useAuthStore } from "@/store/auth.store";
 
 interface EmploymentInfoProps {
   form: UpdateEmployeeDTO;
@@ -32,6 +33,9 @@ const EmploymentInfo = ({
   departments,
   managers
 }: EmploymentInfoProps) => {
+
+  // Role changes are admin-only (enforced on the server).
+  const canChangeRole = useAuthStore((state) => state.user?.role) === "admin";
 
   return (
     <div className="w-full min-w-0">
@@ -126,6 +130,7 @@ const EmploymentInfo = ({
             onValueChange={(value) =>
               handleSelectChange("role", value)
             }
+            disabled={!canChangeRole}
           >
             <SelectTrigger
               id="role"
@@ -142,6 +147,12 @@ const EmploymentInfo = ({
             </SelectContent>
 
           </Select>
+
+          {!canChangeRole && (
+            <p className="text-xs text-muted-foreground">
+              Only an admin can change system roles.
+            </p>
+          )}
         </div>
 
 

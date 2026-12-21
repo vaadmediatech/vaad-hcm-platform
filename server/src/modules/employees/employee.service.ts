@@ -801,6 +801,20 @@ export const updateEmployee = async ({
         );
     }
 
+    // Only admins may change a system role. HR may still send the current
+    // role unchanged (the edit form always includes it).
+    if (
+        data.role !== undefined &&
+        data.role !== employee.role &&
+        !isAdmin
+    ) {
+        throw new AppError(
+            "Only an admin can change an employee's system role",
+            403,
+            "ROLE_CHANGE_FORBIDDEN"
+        );
+    }
+
     // 3. Validate employee exit status and exit date.
     const exitStatuses = [
         "resigned",
