@@ -15,7 +15,7 @@ interface NavbarProps {
 
 
 
-const Navbar = ({ setSidebarOpen }: NavbarProps) => {
+const Navbar = ({ sidebarOpen, setSidebarOpen }: NavbarProps) => {
 
   const [avatarError, setAvatarError] = useState(false);
 
@@ -31,9 +31,7 @@ const Navbar = ({ setSidebarOpen }: NavbarProps) => {
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-surface px-4 md:px-6">
       {/* Left */}
       <div className="flex items-center gap-3">
-        <div className="md:hidden">
-          <MobileMenu onClick={() => setSidebarOpen(true)} />
-        </div>
+        <MobileMenu open={sidebarOpen} onClick={() => setSidebarOpen(true)} />
 
         <h1 className="text-sm font-semibold text-foreground md:text-base">
           <Breadcrumb />

@@ -1,18 +1,24 @@
 import { Button } from "@/components/ui/button";
 import { Menu } from "lucide-react";
+import { SIDEBAR_ID } from "./sidebar.data";
 
 interface MobileMenuProps {
+  open: boolean;
   onClick: () => void;
 }
 
-const MobileMenu = ({ onClick }: MobileMenuProps) => {
+const MobileMenu = ({ open, onClick }: MobileMenuProps) => {
   return (
     <Button
+      type="button"
       onClick={onClick}
       variant="ghost"
-      className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 lg:hidden"
+      aria-label="Open navigation"
+      aria-controls={SIDEBAR_ID}
+      aria-expanded={open}
+      className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 lg:hidden"
     >
-      <Menu className="h-5 w-5" strokeWidth={2.5} />
+      <Menu className="h-5 w-5" aria-hidden="true" />
     </Button>
   );
 };

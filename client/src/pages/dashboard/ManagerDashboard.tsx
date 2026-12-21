@@ -1,51 +1,75 @@
-import EmployeeByDepartmentChart from "@/features/dashboard/components/EmployeeByDepartmentsChart";
-import LeaveOverviewChart from "@/features/dashboard/components/LeaveOverviewChart";
-import ManagerDashboardStats from "@/features/dashboard/components/ManagerDashboardStats";
-import { useEmployeesByDepartment } from "@/features/dashboard/hooks/useEmployeesByDepartment";
-import { useLeaveOverview } from "@/features/dashboard/hooks/useLeaveOverview";
-import { useAuthStore } from "@/store/auth.store";
-import { dashboardSubtitle } from "@/utils/dashboardSubtitle";
-import { getGreeting } from "@/utils/date";
+import DashboardHeader from "@/features/dashboard/components/DashboardHeader";
+import KpiGrid, { type KpiItem } from "@/features/dashboard/components/KpiGrid";
+import LeaveRequestsPanel from "@/features/dashboard/components/LeaveRequestsPanel";
+import LeaveStatusBreakdown from "@/features/dashboard/components/LeaveStatusBreakdown";
+import OnLeaveTodayPanel from "@/features/dashboard/components/OnLeaveTodayPanel";
+import QuickLinksPanel from "@/features/dashboard/components/QuickLinksPanel";
+import { useDashboardStats } from "@/features/dashboard/hooks/useDashboardStats";
+import { CalendarOff, ClipboardCheck, ClipboardList, UserCheck, Users } from "lucide-react";
 
 const ManagerDashboard = () => {
+  const { data, isLoading, error, refetch } = useDashboardStats();
+  const stats = data?.data;
 
-
-  const user = useAuthStore((state) => state.user);
-  const { data: employeeDepartments } = useEmployeesByDepartment();
-  const { data: leaveOverview } = useLeaveOverview();
-
+  const kpis: KpiItem[] = [
+    {
+      label: "Team members",
+      value: stats?.teamMembers ?? 0,
+      icon: Users,
+      context: "People reporting to you",
+      href: "/employees",
+    },
+    {
+      label: "Active team members",
+      value: stats?.activeTeamMembers ?? 0,
+      icon: UserCheck,
+      context: "Currently active",
+    },
+    {
+      label: "Pending approvals",
+      value: stats?.pendingLeaveApprovals ?? 0,
+      icon: ClipboardList,
+      context: "Nothing awaiting your approval",
+      href: "/leave",
+      needsAttention: true,
+    },
+    {
+      label: "On leave today",
+      value: stats?.teamOnLeave ?? 0,
+      icon: CalendarOff,
+      context: "Team members out",
+    },
+  ];
 
   return (
-    <div>
-      <div className="space-y-8">
-        {/* Header */}
-        <section>
-          <h1 className="text-2xl font-bold text-gray-800">
-            {getGreeting()}, {user?.first_name} 👋
-          </h1>
+    <div className="mx-auto max-w-screen-2xl space-y-6">
+      <DashboardHeader
+        subtitle="Your team's overview."
+        primaryAction={{ label: "Review leave", to: "/leave", icon: ClipboardCheck }}
+      />
 
-          <p className="mt-1 text-sm text-muted-foreground">
-            {dashboardSubtitle[user?.role ?? "employee"]}
-          </p>
-        </section>
+      <KpiGrid items={kpis} isLoading={isLoading} error={error} onRetry={refetch} />
 
-        {/* Stats Cards */}
-        <ManagerDashboardStats />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <LeaveRequestsPanel
+          title="Team leave requests"
+          description="Latest requests from your team"
+          viewAllHref="/leave"
+          className="lg:col-span-2"
+        />
+        <LeaveStatusBreakdown description="Your team's requests by status" />
+      </div>
 
-        {/* Charts */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <EmployeeByDepartmentChart
-            data={employeeDepartments?.data ?? []}
-          />
-
-          <LeaveOverviewChart
-            data={leaveOverview?.data ?? []}
-          />
-        </div>
-
+      <div className="grid gap-6 lg:grid-cols-3">
+        <OnLeaveTodayPanel
+          title="Team out today"
+          description="Team members on approved leave"
+          className="lg:col-span-2"
+        />
+        <QuickLinksPanel />
       </div>
     </div>
-  )
-}
+  );
+};
 
-export default ManagerDashboard
+export default ManagerDashboard;

@@ -3,9 +3,6 @@ import type { DashboardResponse, EmployeeChartResponse } from "../types/dashboar
 
 export const getDashboardStats = async (): Promise<DashboardResponse> => {
   try {
-
-    await new Promise((resolve) => setTimeout(resolve, 200));
-
     const response = await api.get("/api/dashboard/stats");
 
     return response.data;
