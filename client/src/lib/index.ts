@@ -1,3 +1,3 @@
 import "./interceptors";
 
-export { api } from "./axios.api";
+export { api, UPLOAD_TIMEOUT_MS } from "./axios.api";

@@ -331,7 +331,11 @@ export const getLeaveRequestByIdController = async (req: Request, res: Response)
     }
 
 
-    const leaveRequest = await getLeaveRequestById(id)
+    if (!req.user) {
+        throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
+    }
+
+    const leaveRequest = await getLeaveRequestById(id, req.user)
 
     res.status(200).json({
         success: true,

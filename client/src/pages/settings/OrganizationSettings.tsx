@@ -1,12 +1,17 @@
 import { useGetOrganization } from "@/features/settings/hooks/useGetOrganization";
 import { useUpdateOrganization } from "@/features/settings/hooks/useUpdateOrganization";
 import type { UpdateOrganizationPayload } from "@/features/settings/types/settings.types";
+import { useAuthStore } from "@/store/auth.store";
 import { useState } from "react";
 import { toast } from "sonner";
 
 
 const OrganizationSettings = () => {
     const { data: organization, isLoading } = useGetOrganization();
+
+    // Only admin/HR can change organization settings (enforced on the server).
+    const role = useAuthStore((state) => state.user?.role);
+    const canEdit = role === "admin" || role === "hr";
 
     const { mutate: updateOrganization, isPending} = useUpdateOrganization();
 
@@ -111,7 +116,7 @@ const OrganizationSettings = () => {
                     </p>
                 </div>
 
-                {!isEditing && (
+                {canEdit && !isEditing && (
                     <button
                         type="button"
                         onClick={handleEdit}

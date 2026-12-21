@@ -4,6 +4,7 @@ import { AppError } from "../../errors/appError.ts";
 import prisma from "../../config/prisma.ts";
 import { deleteFromStorage, getPresignedUrl, uploadFileToS3 } from "../../config/storage.ts";
 import { AuthenticatedUser } from "../../middlewares/auth.ts";
+import { assertCanAccessEmployee } from "../../utils/access.ts";
 import { CreateDocumentTypeDto, EmployeeDocumentFilters, GetDocumentTypesInput, GetEmployeeDocumentsInput, UpdateDocumentTypeDto, UploadDocumentDto } from "./document.types.ts";
 
 
@@ -744,13 +745,7 @@ export const getDocumentDownloadUrl = async (docId: string, requestingUser: Auth
         );
     }
 
-    if (requestingUser.role === 'employee' && requestingUser.id !== document.employeeId) {
-        throw new AppError(
-            "You are not authorized to view this document",
-            403,
-            "UNAUTHORIZED"
-        )
-    }
+    await assertCanAccessEmployee(requestingUser, document.employeeId);
 
     const url = await getPresignedUrl(document.fileUrl,900,document.fileName);
     return {
@@ -974,7 +969,10 @@ export const getExpiringDocuments = async () => {
     );
 };
 
-export const getDocumentById = async (documentId: string) => {
+export const getDocumentById = async (
+    documentId: string,
+    requestingUser: AuthenticatedUser
+) => {
     const employeeDocument = await prisma.employeeDocument.findFirst({
         where: {
             id: documentId,
@@ -999,6 +997,8 @@ export const getDocumentById = async (documentId: string) => {
     if (!employeeDocument) {
         return null;
     }
+
+    await assertCanAccessEmployee(requestingUser, employeeDocument.employeeId);
 
     return {
         id: employeeDocument.id,

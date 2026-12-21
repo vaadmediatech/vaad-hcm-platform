@@ -25,7 +25,7 @@ cron.schedule("0 8 * * *", async () => {
       },
       select: {
         email: true,
-        firstName: true,
+        first_name: true,
       },
     });
 
