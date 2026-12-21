@@ -1,6 +1,21 @@
 import prisma from "../config/prisma.ts";
 import { AppError } from "../errors/appError.ts";
 
+/**
+ * Employee statuses that lose all access to the system. Checked both at login
+ * and on every authenticated request, so existing tokens stop working
+ * immediately. ("active" and "unconfirmed" — new hires — keep access.)
+ */
+const NO_ACCESS_STATUSES = new Set([
+    "inactive",
+    "resigned",
+    "dismissed",
+    "terminated",
+]);
+
+export const hasSystemAccess = (status: string | null | undefined): boolean =>
+    !NO_ACCESS_STATUSES.has((status ?? "").toLowerCase());
+
 type RequestingUser = {
     id: string;
     role: string;

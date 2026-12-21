@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import prisma from "../config/prisma.ts";
+import { hasSystemAccess } from "../utils/access.ts";
 
 export interface AuthenticatedUser {
     id: string;
@@ -31,7 +32,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
             },
         });
 
-        if (!employee || employee.status === "inactive") {
+        if (!employee || !hasSystemAccess(employee.status)) {
             return res.status(401).json({ error: "Invalid user" });
         }
 

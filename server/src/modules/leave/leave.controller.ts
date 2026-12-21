@@ -4,6 +4,7 @@ import { AppError } from "../../errors/appError.ts";
 import { approveOrRejectRequest, cancelRequest, createLeaveTypes, deleteLeaveTypes, getAdminLeaveStats, getAllLeaveBalances, getAllLeaveTypes, getCurrentlyOnLeave, getEmployeeLeaveBalance, getEmployeeLeaveStats, getLeaveRequestById, getLeaveRequests, getLeaveTypes, getManagerLeaveStats, getMyLeaveBalance, getRecentLeaveRequest, getTeamLeaveBalances, submitLeaveRequests, updateLeaveTypes } from "./leave.service.ts";
 import z from "zod";
 import { LeaveStats } from "./leave.types.ts";
+import { assertCanAccessEmployee } from "../../utils/access.ts";
 
 
 
@@ -273,6 +274,9 @@ export const getEmployeeLeaveBalanceController = async (
     }
 
     const { id } = parsed.data;
+
+    // Managers may only see their direct reports' balances (and their own).
+    await assertCanAccessEmployee(req.user, id);
 
     const balances = await getEmployeeLeaveBalance(id);
 

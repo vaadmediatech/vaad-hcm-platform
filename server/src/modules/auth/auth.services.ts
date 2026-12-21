@@ -3,6 +3,7 @@ import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { AppError } from "../../errors/appError.ts";
 import validator from 'validator'
+import { hasSystemAccess } from "../../utils/access.ts";
 
 type JwtPayload = {
   id: string;
@@ -34,7 +35,7 @@ export const loginUser = async (email: string, password: string) => {
     )
   }
 
-  if (employee.status === "inactive" || employee.status === "terminated") {
+  if (!hasSystemAccess(employee.status)) {
     throw new AppError(
       "Account is inactive",
       403,
