@@ -21,18 +21,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { toast } from "sonner";
-import ButtonLoader from "@/components/common/ButtonLoader";
 
 interface DocumentTableRowProps {
   document: Document;
@@ -85,11 +75,11 @@ const DocumentTableRow = ({
     try {
       setIsDeleting(true);
       await onDelete(document.id);
-      setDeleteDialogOpen(false);
       toast.success("Document deleted successfully");
     } catch (error) {
       console.error("Failed to delete document:", error);
       toast.error("Failed to delete document. Please try again.");
+      return false;
     } finally {
       setIsDeleting(false);
     }
@@ -218,50 +208,18 @@ const DocumentTableRow = ({
         </td>
       </tr>
       {/* Delete Confirmation */}
-      <AlertDialog
+      <ConfirmDialog
         open={deleteDialogOpen}
-        onOpenChange={(open) => {
-          if (!isDeleting) setDeleteDialogOpen(open);
-        }}
-      >
-        <AlertDialogContent className="max-w-100 gap-0 rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+        onOpenChange={setDeleteDialogOpen}
+        tone="danger"
+        title={`Delete "${document.fileName}"?`}
+        description="This action is permanent. The stored file will be deleted as well."
+        confirmLabel="Delete document"
+        pendingLabel="Deleting…"
+        isPending={isDeleting}
+        onConfirm={handleDelete}
+      />
 
-          <AlertDialogHeader className="space-y-2 text-left">
-            <AlertDialogTitle className="text-base font-semibold text-slate-900">
-              Delete document
-            </AlertDialogTitle>
-
-            <AlertDialogDescription className="text-sm leading-6 text-slate-500">
-              Are you sure you want to delete{" "}
-              <span className="font-medium text-slate-900">
-                "{document.fileName}"
-              </span>
-              ? This action is permanent and the stored file will also be deleted.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <AlertDialogFooter className="mt-6 flex-row justify-end gap-2 border-0 bg-white p-0 shadow-none">
-            <AlertDialogCancel
-              disabled={isDeleting}
-              className="mt-0 h-9 rounded-md border-slate-200 bg-white px-4 text-sm font-medium text-slate-600 shadow-none hover:bg-slate-50 cursor-pointer"
-            >
-              Cancel
-            </AlertDialogCancel>
-
-            <AlertDialogAction
-              disabled={isDeleting}
-              onClick={(event) => {
-                event.preventDefault();
-                void handleDelete();
-              }}
-              className="h-9 rounded-md border-0 bg-red-600 px-4 text-sm font-medium text-white shadow-none hover:bg-red-700 focus-visible:ring-red-500 cursor-pointer"
-            >
-              {isDeleting ? <ButtonLoader text="Deleting..." /> : "Delete"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 };

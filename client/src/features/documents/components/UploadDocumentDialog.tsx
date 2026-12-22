@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -95,28 +96,20 @@ const UploadDocumentDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="w-[calc(100%-2rem)] max-w-lg gap-0 overflow-hidden rounded-xl bg-white p-0 shadow-2xl">
+            <DialogContent size="md">
                 {/* Header */}
-                    <DialogHeader className="border-b border-gray-200 bg-white px-5 py-4">
-                    <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                            <FileUp className="h-4 w-4" />
-                        </div>
-
-                        <div>
-                            <DialogTitle className="text-base font-semibold text-gray-900">
+                    <DialogHeader icon={<FileUp />}>
+<DialogTitle>
                                 Upload Document
                             </DialogTitle>
 
-                            <DialogDescription className="mt-0.5 text-xs text-gray-500">
+                            <DialogDescription>
                                 Add a document to an employee's personnel record.
                             </DialogDescription>
-                        </div>
-                    </div>
-                </DialogHeader>
+</DialogHeader>
 
                 {/* Form */}
-                <div className="space-y-4 px-5 py-4">
+                <DialogBody className="space-y-4">
                     {/* Employee & Document Type */}
                     <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1.5">
@@ -261,10 +254,10 @@ const UploadDocumentDialog = ({
                     <p className="-mt-1 text-[11px] text-gray-400">
                         Maximum file size depends on the selected document type.
                     </p>
-                </div>
+                </DialogBody>
 
                 {/* Footer */}
-              <DialogFooter className="border-t border-gray-200 bg-white px-5 py-4">
+              <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"

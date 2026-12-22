@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -107,26 +108,18 @@ const UploadEmployeeDocumentDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="w-[calc(100%-2rem)] max-w-lg gap-0 overflow-hidden rounded-xl bg-white p-0 shadow-2xl">
-                <DialogHeader className="border-b bg-gray-50/70 px-5 py-4">
-                    <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                            <FileUp className="h-4 w-4" />
-                        </div>
-
-                        <div>
-                            <DialogTitle className="text-base font-semibold text-gray-900">
+            <DialogContent size="md">
+                <DialogHeader icon={<FileUp />}>
+<DialogTitle>
                                 Upload Document
                             </DialogTitle>
 
-                            <DialogDescription className="mt-0.5 text-xs text-gray-500">
+                            <DialogDescription>
                                 Upload a document to your personnel record.
                             </DialogDescription>
-                        </div>
-                    </div>
-                </DialogHeader>
+</DialogHeader>
 
-                <div className="space-y-4 px-5 py-4">
+                <DialogBody className="space-y-4">
                     {/* Document Type */}
                     <div className="space-y-1.5">
                         <Label
@@ -244,9 +237,9 @@ const UploadEmployeeDocumentDialog = ({
                     <p className="-mt-1 text-[11px] text-gray-400">
                         Maximum file size depends on the selected document type.
                     </p>
-                </div>
+                </DialogBody>
 
-                <DialogFooter className="border-t bg-gray-50/50 px-8 py-6">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"

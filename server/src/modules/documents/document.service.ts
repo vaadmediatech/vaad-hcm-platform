@@ -2,7 +2,7 @@ import path from "path";
 import { DocumentCategory, DocumentStatus, Prisma } from "@prisma/client";
 import { AppError } from "../../errors/appError.ts";
 import prisma from "../../config/prisma.ts";
-import { deleteFromStorage, getPresignedUrl, uploadFileToS3 } from "../../config/storage.ts";
+import { deleteFromStorage, getAvatarUrl, getPresignedUrl, uploadFileToS3 } from "../../config/storage.ts";
 import { AuthenticatedUser } from "../../middlewares/auth.ts";
 import { assertCanAccessEmployee } from "../../utils/access.ts";
 import { CreateDocumentTypeDto, EmployeeDocumentFilters, GetDocumentTypesInput, GetEmployeeDocumentsInput, UpdateDocumentTypeDto, UploadDocumentDto } from "./document.types.ts";
@@ -491,11 +491,7 @@ export const getAllEmployeeDocuments = async ({
 
                 employee: {
                     ...document.employee,
-                    avatar_url: document.employee.avatar_url
-                        ? await getPresignedUrl(
-                            document.employee.avatar_url
-                        )
-                        : null,
+                    avatar_url: await getAvatarUrl(document.employee.avatar_url),
                 },
             };
         })
@@ -613,9 +609,7 @@ const fetchEmployeeDocuments = async (
                 : document.fileUrl
                     ? await getPresignedUrl(document.fileUrl)
                     : null;
-            const avatarUrl = document.employee.avatar_url
-                ? await getPresignedUrl(document.employee.avatar_url)
-                : null;
+            const avatarUrl = await getAvatarUrl(document.employee.avatar_url);
 
             return {
                 id: document.id,
@@ -868,9 +862,7 @@ export const getRecentDocuments = async () => {
             status: doc.status,
             employee: {
                 name: `${doc.employee.first_name} ${doc.employee.last_name}`,
-                avatar: doc.employee.avatar_url
-                    ? await getPresignedUrl(doc.employee.avatar_url)
-                    : null,
+                avatar: await getAvatarUrl(doc.employee.avatar_url),
             },
         }))
     );
@@ -912,9 +904,7 @@ export const getExpiredDocuments = async () => {
             expiryDate: doc.expiryDate,
             employee: {
                 name: `${doc.employee.first_name} ${doc.employee.last_name}`,
-                avatar: doc.employee.avatar_url
-                    ? await getPresignedUrl(doc.employee.avatar_url)
-                    : null,
+                avatar: await getAvatarUrl(doc.employee.avatar_url),
             },
             documentType: doc.documentType.name,
         }))
@@ -960,9 +950,7 @@ export const getExpiringDocuments = async () => {
             expiryDate: doc.expiryDate,
             employee: {
                 name: `${doc.employee.first_name} ${doc.employee.last_name}`,
-                avatar: doc.employee.avatar_url
-                    ? await getPresignedUrl(doc.employee.avatar_url)
-                    : null,
+                avatar: await getAvatarUrl(doc.employee.avatar_url),
             },
             documentType: doc.documentType.name,
         }))
@@ -1011,9 +999,7 @@ export const getDocumentById = async (
         employee: {
             name: `${employeeDocument.employee.first_name} ${employeeDocument.employee.last_name}`,
             email: employeeDocument.employee.email,
-            avatar: employeeDocument.employee.avatar_url
-                ? await getPresignedUrl(employeeDocument.employee.avatar_url)
-                : null,
+            avatar: await getAvatarUrl(employeeDocument.employee.avatar_url),
         },
         documentType: {
             name: employeeDocument.documentType.name,

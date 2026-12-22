@@ -1,6 +1,7 @@
 
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -88,28 +89,20 @@ const AddDocumentDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-105 gap-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-0 shadow-xl">
+            <DialogContent size="md">
                 {/* Header */}
-                <DialogHeader className="border-b border-slate-200 px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10">
-                            <FileText className="size-4 text-primary" />
-                        </div>
-
-                        <div className="min-w-0">
-                            <DialogTitle className="text-sm font-semibold">
+                <DialogHeader icon={<FileText />}>
+<DialogTitle>
                                 Add document type
                             </DialogTitle>
 
-                            <DialogDescription className="text-[11px]">
+                            <DialogDescription>
                                 Define a document for employee records.
                             </DialogDescription>
-                        </div>
-                    </div>
-                </DialogHeader>
+</DialogHeader>
 
                 {/* Form */}
-                <div className="space-y-3 px-4 py-3">
+                <DialogBody className="space-y-3">
                     {/* Name + Category */}
                     <div className="grid grid-cols-2 gap-2.5">
                         <div className="min-w-0 space-y-1">
@@ -208,10 +201,10 @@ const AddDocumentDialog = ({
                             />
                         </div>
                     </div>
-                </div>
+                </DialogBody>
 
                 {/* Footer */}
-                <DialogFooter className="border-t border-slate-200 bg-slate-50/50 px-5 py-6">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
