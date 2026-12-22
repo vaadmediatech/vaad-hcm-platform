@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import jwt from "jsonwebtoken";
-import prisma from "../config/prisma.ts";
+import { AppError } from "../errors/appError.ts";
+import { resolveSession } from "../modules/auth/auth.sessions.ts";
 
 export interface AuthenticatedUser {
     id: string;
@@ -8,41 +8,30 @@ export interface AuthenticatedUser {
     role: "admin" | "manager" | "employee" | "hr";
 }
 
-export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
+const unauthorized = (res: Response, code: string, message: string) =>
+    res.status(401).json({ success: false, status: 401, code, message, detail: null });
 
+/**
+ * Requires a valid bearer token whose server-side session is still active.
+ * The 401 `code` says why it failed (SESSION_EXPIRED, SESSION_REVOKED,
+ * SESSION_PASSWORD_CHANGED, AUTH_ACCOUNT_DISABLED, ...) so the client can explain it.
+ */
+export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
 
     if (!header?.startsWith("Bearer ")) {
-        return res.status(401).json({ error: "No token provided" });
+        return unauthorized(res, "AUTH_NO_TOKEN", "Please sign in to continue.");
     }
 
-    const token = header.split(" ")[1];
-
     try {
-        const decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET!) as { id: string };
-
-        const employee = await prisma.employee.findUnique({
-            where: { id: decoded.id },
-            select: {
-                id: true,
-                email: true,
-                role: true,
-                status: true,
-            },
-        });
-
-        if (!employee || employee.status === "inactive") {
-            return res.status(401).json({ error: "Invalid user" });
-        }
-
-        req.user = {
-            id: employee.id,
-            email: employee.email,
-            role: employee.role as "admin" | "manager" | "employee" | "hr",
-        };
-
+        const { user, sessionId } = await resolveSession(header.slice(7));
+        req.user = user;
+        req.sessionId = sessionId;
         next();
-    } catch {
-        return res.status(401).json({ error: "Invalid or expired token" });
+    } catch (error) {
+        if (error instanceof AppError) {
+            return unauthorized(res, error.code, error.message);
+        }
+        next(error);
     }
 };
