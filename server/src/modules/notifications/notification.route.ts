@@ -1,16 +1,29 @@
 import { Router } from "express";
 import { authenticate } from "../../middlewares/auth.ts";
-import { deleteNotificationController, getUnreadNotificationCountController, getUserNotifications, markAllNotificationsAsReadController, markNotificationAsReadController } from "./notifiction.controller.ts";
-import { asyncHandler } from "../../utils/asyncHandler.ts";
+import {
+  deleteNotificationController,
+  deleteReadNotificationsController,
+  getUnreadNotificationCountController,
+  getUserNotifications,
+  markAllNotificationsAsReadController,
+  markNotificationAsReadController,
+  markNotificationAsUnreadController,
+} from "./notifiction.controller.ts";
 
-
+/*
+ * Every route acts only on the signed-in user's own notifications
+ * (ownership is enforced in the service queries).
+ */
 const notificationRouter = Router();
 
-notificationRouter.get("/", authenticate,  asyncHandler(getUserNotifications));
-notificationRouter.get( "/unread-count",authenticate,getUnreadNotificationCountController);
-notificationRouter.patch("/read-all",authenticate, asyncHandler(markAllNotificationsAsReadController));
-notificationRouter.patch("/:id/read",authenticate, asyncHandler(markNotificationAsReadController));
-notificationRouter.delete("/:id",authenticate, asyncHandler(deleteNotificationController));
+notificationRouter.use(authenticate);
 
+notificationRouter.get("/", getUserNotifications);
+notificationRouter.get("/unread-count", getUnreadNotificationCountController);
+notificationRouter.patch("/read-all", markAllNotificationsAsReadController);
+notificationRouter.delete("/read", deleteReadNotificationsController);
+notificationRouter.patch("/:id/read", markNotificationAsReadController);
+notificationRouter.patch("/:id/unread", markNotificationAsUnreadController);
+notificationRouter.delete("/:id", deleteNotificationController);
 
 export default notificationRouter;

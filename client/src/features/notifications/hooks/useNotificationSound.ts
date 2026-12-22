@@ -1,42 +1,38 @@
-
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { useNotifications } from "./useNotifications";
+import { notificationKeys } from "../constants/notificationKeys";
+import type { NotificationsPage } from "../types/notifications.types";
+import { useNotificationPulse } from "./useNotificationPulse";
+import { useDevicePreferences } from "@/store/preferences.store";
 
+const selectNewest = (page: NotificationsPage) => page.items[0]?.created_at ?? null;
+
+/*
+ * Plays a sound when a notification newer than any seen before arrives, and refreshes
+ * open feeds. Keyed on the newest timestamp, so marking something unread or deleting
+ * it never triggers the sound.
+ */
 export const useNotificationSound = () => {
-  console.log("🔔 Notification sound hook mounted");
-
-  const { data: notifications = [], isSuccess } = useNotifications(5);
-  const previousIds = useRef<Set<string> | null>(null);
+  const queryClient = useQueryClient();
+  const { data: newest, isSuccess } = useNotificationPulse(selectNewest);
+  const latestSeen = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isSuccess) return;
 
-    console.log("🔔 Notifications fetched:", notifications.length);
+    const newestTime = newest ? new Date(newest).getTime() : 0;
 
-    const currentIds = new Set(
-      notifications.map((notification) => notification.id)
-    );
+    if (latestSeen.current !== null && newestTime > latestSeen.current) {
+      queryClient.invalidateQueries({ queryKey: notificationKeys.lists() });
 
-    if (previousIds.current === null) {
-      previousIds.current = currentIds;
-      console.log("🔔 Initial notification IDs saved");
-      return;
+      // Settings → Notifications can turn the sound off for this browser.
+      if (useDevicePreferences.getState().notificationSound) {
+        const audio = new Audio("/sounds/notification.mp3");
+        // Browsers block autoplay until the user has interacted with the page; that's expected.
+        audio.play().catch(() => {});
+      }
     }
 
-    const hasNewNotification = [...currentIds].some(
-      (id) => !previousIds.current!.has(id)
-    );
-
-    if (hasNewNotification) {
-      console.log("🔔 New notification detected!");
-
-      const audio = new Audio("/sounds/notification.mp3");
-
-      audio.play()
-        .then(() => console.log("🔊 Sound played successfully"))
-        .catch((error) => console.error("🔇 Sound playback failed:", error));
-    }
-
-    previousIds.current = currentIds;
-  }, [notifications, isSuccess]);
+    latestSeen.current = Math.max(latestSeen.current ?? 0, newestTime);
+  }, [newest, isSuccess, queryClient]);
 };

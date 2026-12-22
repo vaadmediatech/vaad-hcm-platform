@@ -1,9 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { getUnreadNotificationCount } from "../api/notification.api";
+import { useNotificationPulse } from "./useNotificationPulse";
 
-export const useUnreadNotificationCount = () => {
-  return useQuery({
-    queryKey: ["notifications", "unread-count"],
-    queryFn: getUnreadNotificationCount,
-  });
-};
+const selectUnread = (page: { unreadCount: number }) => page.unreadCount;
+
+export const useUnreadNotificationCount = () => useNotificationPulse(selectUnread);

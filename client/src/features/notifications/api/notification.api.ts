@@ -1,22 +1,45 @@
 import { api } from "@/lib";
-import type { AppNotification, NotificationsResponse } from "../types/notifications.types";
+import type {
+  NotificationQueryParams,
+  NotificationsPage,
+  NotificationsResponse,
+} from "../types/notifications.types";
 
 export const getNotifications = async (
-  limit = 5
-): Promise<AppNotification[]> => {
-  const response = await api.get<NotificationsResponse>(
-    "/api/notifications",
-    {
-      params: { limit },
-    }
-  );
+  params: NotificationQueryParams = {}
+): Promise<NotificationsPage> => {
+  const { data } = await api.get<NotificationsResponse>("/api/notifications", {
+    params: {
+      page: params.page ?? 1,
+      limit: params.limit ?? 20,
+      ...(params.unreadOnly ? { unreadOnly: "true" } : {}),
+      ...(params.type ? { type: params.type } : {}),
+    },
+  });
 
-  return response.data.data;
+  return {
+    items: data.data,
+    unreadCount: data.unreadCount,
+    pagination: data.pagination,
+  };
 };
 
+export const markNotificationRead = async (id: string) => {
+  await api.patch(`/api/notifications/${id}/read`);
+};
 
-export const getUnreadNotificationCount = async (): Promise<number> => {
-  const response = await api.get("/api/notifications/unread-count");
+export const markNotificationUnread = async (id: string) => {
+  await api.patch(`/api/notifications/${id}/unread`);
+};
 
-  return response.data.data.count;
+export const markAllNotificationsRead = async () => {
+  await api.patch("/api/notifications/read-all");
+};
+
+export const deleteNotification = async (id: string) => {
+  await api.delete(`/api/notifications/${id}`);
+};
+
+export const clearReadNotifications = async () => {
+  await api.delete("/api/notifications/read");
 };

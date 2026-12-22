@@ -1,121 +1,96 @@
 import { Request, Response } from "express";
-import { deleteNotification, getNotifications, getUnreadNotificationCount, markAllNotificationsAsRead, markNotificationAsRead } from "./notification.service.ts";
+import { AppError } from "../../errors/appError.ts";
+import {
+  deleteNotification,
+  deleteReadNotifications,
+  getNotifications,
+  getUnreadNotificationCount,
+  markAllNotificationsAsRead,
+  markNotificationAsRead,
+  markNotificationAsUnread,
+} from "./notification.service.ts";
+import { listNotificationsQuerySchema, notificationIdParamsSchema } from "./notification.validator.ts";
 
+const requireUser = (req: Request) => {
+  if (!req.user) throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
+  return req.user;
+};
 
-export const getUserNotifications = (async (req: Request, res: Response) => {
+/* GET /api/notifications?page=&limit=&unreadOnly=&type= */
+export const getUserNotifications = async (req: Request, res: Response) => {
+  const user = requireUser(req);
+  const query = listNotificationsQuerySchema.parse(req.query);
 
-    if (!req.user) {
-        return res.status(401).json({
-            success: false,
-            message: "Unauthorized",
-        });
-    }
+  const result = await getNotifications(user.id, query);
 
-    const notifications = await getNotifications(req.user.id);
+  return res.status(200).json({
+    success: true,
+    data: result.items,
+    unreadCount: result.unreadCount,
+    pagination: result.pagination,
+  });
+};
 
-    return res.status(200).json({
-        success: true,
-        data: notifications,
-    });
-}
+export const getUnreadNotificationCountController = async (req: Request, res: Response) => {
+  const user = requireUser(req);
+  const count = await getUnreadNotificationCount(user.id);
 
-);
+  return res.status(200).json({ success: true, data: { count } });
+};
 
-export const getUnreadNotificationCountController = (async (req: Request, res: Response) => {
-    if (!req.user) {
-        return res.status(401).json({
-            success: false,
-            message: "Unauthorized",
-        });
-    }
+export const markNotificationAsReadController = async (req: Request, res: Response) => {
+  const user = requireUser(req);
+  const { id } = notificationIdParamsSchema.parse(req.params);
 
-    const count = await getUnreadNotificationCount(req.user.id);
+  const notification = await markNotificationAsRead(id, user.id);
 
-    return res.status(200).json({
-        success: true,
-        data: {
-            count,
-        },
-    });
-}
-);
+  return res.status(200).json({
+    success: true,
+    message: "Notification marked as read",
+    data: notification,
+  });
+};
 
+export const markNotificationAsUnreadController = async (req: Request, res: Response) => {
+  const user = requireUser(req);
+  const { id } = notificationIdParamsSchema.parse(req.params);
 
-export const markNotificationAsReadController = (
-    async (req: Request, res: Response) => {
-        if (!req.user) {
-            return res.status(401).json({
-                success: false,
-                message: "Unauthorized",
-            });
-        }
+  const notification = await markNotificationAsUnread(id, user.id);
 
-        const { id } = req.params;
+  return res.status(200).json({
+    success: true,
+    message: "Notification marked as unread",
+    data: notification,
+  });
+};
 
-        if (typeof id !== "string") {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid notification ID",
-            });
-        }
-        const notification = await markNotificationAsRead(
-            id,
-            req.user.id
-        );
+export const markAllNotificationsAsReadController = async (req: Request, res: Response) => {
+  const user = requireUser(req);
+  const result = await markAllNotificationsAsRead(user.id);
 
-        return res.status(200).json({
-            success: true,
-            message: "Notification marked as read",
-            data: notification,
-        });
-    }
-);
+  return res.status(200).json({
+    success: true,
+    message: "All notifications marked as read",
+    data: { count: result.count },
+  });
+};
 
+export const deleteNotificationController = async (req: Request, res: Response) => {
+  const user = requireUser(req);
+  const { id } = notificationIdParamsSchema.parse(req.params);
 
-export const markAllNotificationsAsReadController = (async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
+  await deleteNotification(id, user.id);
 
-    const result = await markAllNotificationsAsRead(req.user.id);
+  return res.status(200).json({ success: true, message: "Notification deleted" });
+};
 
-    return res.status(200).json({
-      success: true,
-      message: "All notifications marked as read",
-      data: {
-        count: result.count,
-      },
-    });
-  }
-);
+export const deleteReadNotificationsController = async (req: Request, res: Response) => {
+  const user = requireUser(req);
+  const result = await deleteReadNotifications(user.id);
 
-
-export const deleteNotificationController =(
-  async (req: Request, res: Response) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Unauthorized",
-      });
-    }
-
-    const { id } = req.params;
-
-    if (typeof id !== "string") {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid notification ID",
-      });
-    }
-
-    await deleteNotification(id, req.user.id);
-
-    return res.status(200).json({
-      success: true,
-      message: "Notification deleted successfully",
-    });
-  }
-);
+  return res.status(200).json({
+    success: true,
+    message: "Read notifications cleared",
+    data: { count: result.count },
+  });
+};
