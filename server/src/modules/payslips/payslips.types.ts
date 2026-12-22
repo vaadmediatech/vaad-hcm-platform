@@ -22,4 +22,6 @@ export type PayslipPdfInput = {
     paye: string;
     otherDeductions: string;
     netPay: string;
+    /** Company logo (PNG or JPEG) from Organization settings; the built-in logo is used without it. */
+    companyLogo?: Buffer | null;
 };

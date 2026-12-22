@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import axios from "axios";
 
 import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
 import {
     Select,
     SelectContent,
@@ -180,20 +181,22 @@ const PreparePayrollForm = ({ onSuccess }: PreparePayrollFormProps) => {
                 </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-2">
+            <DialogFooter inset>
                 <Button
                     type="button"
                     variant="outline"
+                    size="lg"
+                    className="px-4"
                     onClick={onSuccess}
                     disabled={isPending}
                 >
                     Cancel
                 </Button>
 
-                <Button type="submit" disabled={isPending} className="text-white cursor-pointer">
-                    {isPending ? "Preparing..." : "Prepare Payroll"}
+                <Button type="submit" size="lg" className="px-4" disabled={isPending}>
+                    {isPending ? "Preparing…" : "Prepare payroll"}
                 </Button>
-            </div>
+            </DialogFooter>
         </form>
     );
 };

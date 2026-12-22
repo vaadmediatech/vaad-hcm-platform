@@ -1,13 +1,5 @@
-import {
-    AlertDialog,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { AlertCircle, Calculator } from "lucide-react";
 
 type CalculatePayrollDialogProps = {
     open: boolean;
@@ -17,6 +9,7 @@ type CalculatePayrollDialogProps = {
     errorMessage?: string | undefined;
 };
 
+/* The parent closes the dialog once the calculation succeeds. */
 export default function CalculatePayrollDialog({
     open,
     onOpenChange,
@@ -25,42 +18,30 @@ export default function CalculatePayrollDialog({
     errorMessage,
 }: CalculatePayrollDialogProps) {
     return (
-        <AlertDialog
+        <ConfirmDialog
             open={open}
-            onOpenChange={(nextOpen) => {
-                if (!isCalculating) onOpenChange(nextOpen);
+            onOpenChange={onOpenChange}
+            tone="primary"
+            icon={<Calculator />}
+            title="Calculate payroll?"
+            description="This calculates employee pay, deductions and totals for the selected payroll period."
+            confirmLabel="Calculate payroll"
+            pendingLabel="Calculating…"
+            isPending={isCalculating}
+            onConfirm={() => {
+                onConfirm();
+                return false;
             }}
         >
-            <AlertDialogContent className="bg-white">
-                <AlertDialogHeader>
-                    <AlertDialogTitle>Calculate payroll?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                        This calculates employee pay, deductions, and totals
-                        for the selected payroll period.
-                    </AlertDialogDescription>
-                </AlertDialogHeader>
-
-                {errorMessage && (
-                    <p role="alert" className="text-sm text-red-600">
-                        {errorMessage}
-                    </p>
-                )}
-
-                <AlertDialogFooter>
-                    <AlertDialogCancel disabled={isCalculating}>
-                        Cancel
-                    </AlertDialogCancel>
-
-                    <Button
-                        type="button"
-                        onClick={onConfirm}
-                        disabled={isCalculating}
-                        className="text-white cursor-pointer"
-                    >
-                        {isCalculating ? "Calculating..." : "Calculate Payroll"}
-                    </Button>
-                </AlertDialogFooter>
-            </AlertDialogContent>
-        </AlertDialog>
+            {errorMessage && (
+                <p
+                    role="alert"
+                    className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"
+                >
+                    <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                    {errorMessage}
+                </p>
+            )}
+        </ConfirmDialog>
     );
 }

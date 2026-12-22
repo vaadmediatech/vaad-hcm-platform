@@ -3,6 +3,7 @@ import { signPayslipDownload, uploadFileToS3 } from "../../config/storage.ts";
 import { AppError } from "../../errors/appError.ts";
 import { GeneratePayrollPayslipsResult } from "./payslips.types.ts";
 import { renderPayslipPdf } from "./render-payslip-pdf.ts";
+import { getOrganizationLogoForPdf } from "../settings/settings.services.ts";
 
 export const generatePayrollPayslips = async (
     payrollId: string
@@ -45,6 +46,9 @@ export const generatePayrollPayslips = async (
         orderBy: { id: "asc" },
     });
 
+    // Loaded once per run; null falls back to the built-in logo.
+    const companyLogo = await getOrganizationLogoForPdf();
+
     for (const employee of employees) {
         if (employee.payslip?.storageKey) continue;
 
@@ -67,6 +71,7 @@ export const generatePayrollPayslips = async (
             paye: employee.paye.toFixed(2),
             otherDeductions: employee.otherDeductions.toFixed(2),
             netPay: employee.netPay.toFixed(2),
+            companyLogo,
         });
 
         const fileName = `${employee.id}.pdf`;

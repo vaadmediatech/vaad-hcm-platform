@@ -10,8 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useDeletePayroll } from "@/features/payroll/hooks/useDeletePayroll";
 import { useState } from "react";
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 
 
 interface MonthlyPayrollTableRowProps {
@@ -211,47 +210,27 @@ const MonthlyPayrollTableRow = ({
 
 
             {/* Delete Dialog */}
-            <AlertDialog
+            <ConfirmDialog
                 open={payrollToDelete !== null}
                 onOpenChange={(open) => {
-                    if (!open && !deleteMutation.isPending) {
-                        setPayrollToDelete(null);
+                    if (!open) setPayrollToDelete(null);
+                }}
+                tone="danger"
+                title={`Delete ${payrollToDelete?.period ?? ""} payroll?`}
+                description="This permanently removes the payroll and any calculated results for this period."
+                confirmLabel="Delete payroll"
+                pendingLabel="Deleting…"
+                isPending={deleteMutation.isPending}
+                onConfirm={async () => {
+                    if (!payrollToDelete) return;
+                    try {
+                        await deleteMutation.mutateAsync(payrollToDelete.id);
+                    } catch {
+                        return false;
                     }
                 }}
-            >
-                <AlertDialogContent className="bg-white">
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            Delete {payrollToDelete?.period} payroll?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            This permanently removes the payroll and any calculated results
-                            for this period.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
+            />
 
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={deleteMutation.isPending}>
-                            Cancel
-                        </AlertDialogCancel>
-
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            disabled={!payrollToDelete || deleteMutation.isPending}
-                            onClick={() => {
-                                if (!payrollToDelete || deleteMutation.isPending) return;
-
-                                deleteMutation.mutate(payrollToDelete.id, {
-                                    onSuccess: () => setPayrollToDelete(null),
-                                });
-                            }}
-                        >
-                            {deleteMutation.isPending ? "Deleting…" : "Delete payroll"}
-                        </Button>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
         </>
 
     );

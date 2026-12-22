@@ -106,12 +106,30 @@ export async function renderPayslipPdf(
         y += height + 7;
     }
 
-    // VAAD header
+    // Header: the company logo from settings on a white tile, or the built-in logo.
     pdf.roundedRect(left, y, width, 76, 8).fill(ink);
-    pdf.image(join(assetsDir, "vaad_logo.png"), left + 16, y + 15, {
-        fit: [135, 46],
-        valign: "center",
-    });
+
+    // openImage exists at runtime but is missing from @types/pdfkit. It parses the image up
+    // front, so a broken file falls back to the default before anything is drawn.
+    const openImage = (pdf as unknown as { openImage: (src: Buffer) => unknown }).openImage.bind(pdf);
+    let companyLogo: unknown = null;
+    if (input.companyLogo) {
+        try {
+            companyLogo = openImage(input.companyLogo);
+        } catch (error) {
+            console.warn("Company logo could not be embedded; using the default:", error);
+        }
+    }
+
+    if (companyLogo) {
+        pdf.roundedRect(left + 12, y + 12, 158, 52, 6).fill("#FFFFFF");
+        pdf.image(companyLogo as Buffer, left + 20, y + 16, { fit: [142, 44], align: "center", valign: "center" });
+    } else {
+        pdf.image(join(assetsDir, "vaad_logo.png"), left + 16, y + 15, {
+            fit: [135, 46],
+            valign: "center",
+        });
+    }
 
     pdf.font(semibold)
         .fontSize(20)

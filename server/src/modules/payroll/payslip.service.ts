@@ -2,7 +2,7 @@ import { Prisma, CalculationBaseType, MonthlyPayrollStatus } from "@prisma/clien
 import prisma from "../../config/prisma.ts";
 import { AppError } from "../../errors/appError.ts";
 import type { EmployeePayrollSnapshot, GetPayrollByIdParams, GetPayrollsInput, PreparePayrollInput, SalaryPeriod } from "./payroll.types.ts";
-import { getPresignedUrl } from "../../config/storage.ts";
+import { getAvatarUrl } from "../../config/storage.ts";
 
 export const preparePayroll = async (
     input: PreparePayrollInput,
@@ -789,9 +789,7 @@ export const getPayrollById = async (
             employee: employee.employee
                 ? {
                     ...employee.employee,
-                    avatar_url: employee.employee.avatar_url
-                        ? await getPresignedUrl(employee.employee.avatar_url)
-                        : null,
+                    avatar_url: await getAvatarUrl(employee.employee.avatar_url),
                 }
                 : null,
         }))
