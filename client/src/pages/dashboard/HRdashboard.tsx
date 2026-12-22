@@ -3,6 +3,7 @@ import DepartmentHeadcountChart from "@/features/dashboard/components/Department
 import KpiGrid, { type KpiItem } from "@/features/dashboard/components/KpiGrid";
 import LeaveRequestsPanel from "@/features/dashboard/components/LeaveRequestsPanel";
 import LeaveStatusBreakdown from "@/features/dashboard/components/LeaveStatusBreakdown";
+import ContractsEndingPanel from "@/features/dashboard/components/ContractsEndingPanel";
 import OnLeaveTodayPanel from "@/features/dashboard/components/OnLeaveTodayPanel";
 import { useDashboardStats } from "@/features/dashboard/hooks/useDashboardStats";
 import { ClipboardList, UserCheck, UserPlus, Users, UserX } from "lucide-react";
@@ -61,7 +62,10 @@ const HRdashboard = () => {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <LeaveRequestsPanel viewAllHref="/leave" className="lg:col-span-2" />
-        <OnLeaveTodayPanel />
+        <div className="flex min-w-0 flex-col gap-6">
+          <OnLeaveTodayPanel />
+          <ContractsEndingPanel />
+        </div>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import DashboardHeader from "@/features/dashboard/components/DashboardHeader";
 import KpiGrid, { type KpiItem } from "@/features/dashboard/components/KpiGrid";
 import LeaveRequestsPanel from "@/features/dashboard/components/LeaveRequestsPanel";
 import LeaveStatusBreakdown from "@/features/dashboard/components/LeaveStatusBreakdown";
+import ContractsEndingPanel from "@/features/dashboard/components/ContractsEndingPanel";
 import OnLeaveTodayPanel from "@/features/dashboard/components/OnLeaveTodayPanel";
 import QuickLinksPanel from "@/features/dashboard/components/QuickLinksPanel";
 import { useDashboardStats } from "@/features/dashboard/hooks/useDashboardStats";
@@ -66,7 +67,10 @@ const ManagerDashboard = () => {
           description="Team members on approved leave"
           className="lg:col-span-2"
         />
-        <QuickLinksPanel />
+        <div className="flex min-w-0 flex-col gap-6">
+          <ContractsEndingPanel />
+          <QuickLinksPanel />
+        </div>
       </div>
     </div>
   );
