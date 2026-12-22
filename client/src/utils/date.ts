@@ -54,3 +54,23 @@ export function formatDateRange(start: string, end: string): string {
   const to = formatShortDate(end);
   return from === to ? from : `${from} – ${to}`;
 }
+
+/** Time since a start date, e.g. "2 yrs 3 mos", "5 mos", "Starts Jan 6". */
+export function formatTenure(startValue: string): string {
+  const start = toCalendarDate(startValue);
+  const now = new Date();
+
+  if (start > now) return `Starts ${formatShortDate(startValue)}`;
+
+  let months = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
+  if (now.getDate() < start.getDate()) months -= 1;
+
+  if (months < 1) return "Less than a month";
+
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  const parts: string[] = [];
+  if (years) parts.push(`${years} ${years === 1 ? "yr" : "yrs"}`);
+  if (rest) parts.push(`${rest} ${rest === 1 ? "mo" : "mos"}`);
+  return parts.join(" ");
+}

@@ -9,5 +9,7 @@ export const useGetMyProfile = () => {
     queryKey: ["my-profile", user?.id],
     queryFn: getMyProfile,
     enabled: !!user?.id,
+    // Photo links are signed and expire; refresh well before they do.
+    refetchInterval: 30 * 60 * 1000,
   });
 };
