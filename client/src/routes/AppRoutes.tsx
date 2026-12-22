@@ -1,4 +1,6 @@
 import LoginPage from "@/pages/auth/LoginPage";
+import ForgotPasswordPage from "@/pages/auth/ForgotPasswordPage";
+import ResetPasswordPage from "@/pages/auth/ResetPasswordPage";
 import NotFound from "@/pages/NotFound";
 import { Navigate, Route, Routes } from "react-router-dom";
 
@@ -52,9 +54,14 @@ export const AppRoutes = () => {
          />
 
          <Route path="/login" element={<LoginPage />} />
+         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
          <Route element={<ProtectedRoute />}>
             <Route element={<DashboardLayout />}>
+
+               {/* Everyone: their own checklist. Managers and admin/HR get extra tabs. */}
+               <Route path="/onboarding" element={<OnboardingPage />} />
 
                <Route element={<RoleRoute allowedRoles={["admin"]} />}>
                   <Route path="/admin/dashboard" element={<AdminDashboard />} />
@@ -64,8 +71,6 @@ export const AppRoutes = () => {
                   <Route path="/departments" element={<DepartmentPage />} />
                   <Route path="/documents" element={<DocumentPage />} />
                   <Route path="/payroll" element={<PayrollPage />} />    
-                                
-                  <Route path="/onboarding" element={<OnboardingPage />} />
                </Route>
 
                <Route element={<RoleRoute allowedRoles={["admin", "hr", "manager"]} />}>
@@ -92,7 +97,10 @@ export const AppRoutes = () => {
                      <Route path="organization" element={<OrganizationSettings />} />
                      <Route path="notifications" element={<NotificationSettings />} />
                      <Route path="security" element={<SecuritySettings />} />
-                     <Route path="integrations" element={<IntegrationsSettings />} />
+                     {/* Server status and test email: admin and HR only (also enforced by the API). */}
+                     <Route element={<RoleRoute allowedRoles={["admin", "hr"]} />}>
+                        <Route path="integrations" element={<IntegrationsSettings />} />
+                     </Route>
                   </Route>
                   <Route path="/profile" element={<MyProfile />} />
                   <Route path="/notifications" element={<NotificationPage />} />
