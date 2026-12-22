@@ -1,211 +1,180 @@
+import PersonAvatar from "@/components/common/PersonAvatar";
+import { Button } from "@/components/ui/button";
 import {
-    Building2,
-    ChevronDown,
-    GitBranch,
-    Pencil,
-    Users,
-} from "lucide-react";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { CalendarClock, ChevronDown, GitBranch, Link2, MoreHorizontal, Pencil, UserCog, Users } from "lucide-react";
 import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-
-import type { Department } from "../../types/departments.types";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
 import { useUpdateDepartment } from "../../hooks/useUpdateDepartment";
+import type { Department } from "../../types/departments.types";
+import { plural } from "../../utils/departmentDisplay";
+import DepartmentMonogram from "../DepartmentMonogram";
 
 interface DepartmentsDetailsHeaderProps {
-    department: Department;
-    onEdit: () => void;
+  department: Department;
+  onEdit: () => void;
 }
 
-const statusStyles = {
-    active: "border-green-200 bg-green-50 text-green-700",
-    inactive: "border-gray-200 bg-gray-50 text-gray-600",
-};
+const formatDate = (value: string) =>
+  new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-const statusOptions = [
-    {
-        value: "active",
-        label: "Active",
-        dotClass: "bg-green-500",
-    },
-    {
-        value: "inactive",
-        label: "Inactive",
-        dotClass: "bg-gray-500",
-    },
-];
+const Fact = ({ icon: Icon, label, children }: { icon: typeof Users; label: string; children: React.ReactNode }) => (
+  <div className="min-w-0 px-5 py-4 first:pl-0 sm:first:pl-5">
+    <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {label}
+    </p>
+    <div className="mt-1.5 min-w-0 text-sm font-medium text-foreground">{children}</div>
+  </div>
+);
 
-const DepartmentsDetailsHeader = ({
-    department,
-    onEdit,
-}: DepartmentsDetailsHeaderProps) => {
-    const [status, setStatus] = useState(department.status);
+/* Identity, status control, actions and key facts for one department. */
+const DepartmentsDetailsHeader = ({ department, onEdit }: DepartmentsDetailsHeaderProps) => {
+  const navigate = useNavigate();
+  const { mutateAsync: updateDepartment, isPending } = useUpdateDepartment();
+  // Shows the chosen status straight away; cleared once the saved record catches up or the save fails.
+  const [pendingStatus, setPendingStatus] = useState<Department["status"] | null>(null);
+  const status = pendingStatus ?? department.status;
+  if (pendingStatus && pendingStatus === department.status) setPendingStatus(null);
 
-    const { mutateAsync: updateDepartment } = useUpdateDepartment();
+  const handleStatusChange = async (value: string) => {
+    const next = value as Department["status"];
+    if (next === status) return;
+    setPendingStatus(next);
+    try {
+      await updateDepartment({ departmentId: department.id, payload: { status: next } });
+      toast.success(`${department.name} is now ${next}`);
+    } catch {
+      setPendingStatus(null);
+      toast.error(`Couldn't update ${department.name}. Please try again.`);
+    }
+  };
 
-    const handleStatusChange = async (value: string) => {
-        const newStatus = value as "active" | "inactive";
-        const previousStatus = status;
+  const copyLink = () => {
+    void navigator.clipboard?.writeText(window.location.href.split("?")[0]).then(() => toast.success("Link copied"));
+  };
 
-        setStatus(newStatus);
+  const manager = department.manager;
+  const isActive = status === "active";
 
-        try {
-            await updateDepartment({
-                departmentId: department.id,
-                payload: {
-                    status: newStatus,
-                },
-            });
+  return (
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-start sm:p-6">
+        <DepartmentMonogram id={department.id} name={department.name} size="xl" />
 
-            toast.success(
-                `${department.name} status updated successfully`
-            );
-        } catch (error) {
-            console.error(error);
-            setStatus(previousStatus);
-            toast.error(`Failed to update ${department.name}`);
-        }
-    };
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-2xl font-semibold tracking-tight text-foreground">{department.name}</h1>
 
-    const initials = department.name
-        .split(" ")
-        .filter(Boolean)
-        .map((word) => word[0])
-        .slice(0, 2)
-        .join("")
-        .toUpperCase();
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  aria-label={`Status: ${isActive ? "Active" : "Inactive"}. Change status`}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isActive
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                      : "border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  )}
+                >
+                  <span className={cn("h-1.5 w-1.5 rounded-full", isActive ? "bg-emerald-500" : "bg-slate-400")} aria-hidden="true" />
+                  {isActive ? "Active" : "Inactive"}
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuLabel>Department status</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={status} onValueChange={(value) => void handleStatusChange(value)}>
+                  <DropdownMenuRadioItem value="active">
+                    <span className="flex flex-col">
+                      <span>Active</span>
+                      <span className="text-xs text-slate-500">Can be chosen for assignments</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="inactive">
+                    <span className="flex flex-col">
+                      <span>Inactive</span>
+                      <span className="text-xs text-slate-500">Kept for records only</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
 
-    return (
-        <div className="rounded-md border border-gray-200 bg-white p-5 shadow-sm md:p-6">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-                {/* Department Information */}
-                <div className="flex w-full items-start gap-4">
-                    {/* Department Avatar */}
-                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-[#1078A9] text-lg font-semibold text-white">
-                        {initials}
-                    </div>
-
-                    {/* Department Details */}
-                    <div className="min-w-0 flex-1">
-                        <h1 className="text-xl font-semibold leading-tight text-[#121417] md:text-2xl">
-                            {department.name}
-                        </h1>
-
-                        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-                            {department.description ||
-                                "No department description available."}
-                        </p>
-
-                        {/* Manager, Reports To, and Employee Count */}
-                        <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
-                            {/* Manager */}
-                            <div className="flex items-start gap-2.5">
-                                <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1078A9]" />
-
-                                <div>
-                                    <p className="text-xs font-medium text-muted-foreground">
-                                        Manager
-                                    </p>
-
-                                    <p className="mt-1 text-sm font-medium text-foreground">
-                                        {department.manager
-                                            ? `${department.manager.first_name} ${department.manager.last_name}`
-                                            : "No manager assigned"}
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* Reports To */}
-                            <div className="flex items-start gap-2.5">
-                                <GitBranch className="mt-0.5 h-4 w-4 shrink-0 text-[#1078A9]" />
-
-                                <div>
-                                    <p className="text-xs font-medium text-muted-foreground">
-                                        Reports To
-                                    </p>
-
-                                    <p className="mt-1 text-sm font-medium text-foreground">
-                                        {department.reports_to ||
-                                            "Not specified"}
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* Employee Count */}
-                            <div className="flex items-start gap-2.5">
-                                <Users className="mt-0.5 h-4 w-4 shrink-0 text-[#1078A9]" />
-
-                                <div>
-                                    <p className="text-xs font-medium text-muted-foreground">
-                                        Employees
-                                    </p>
-
-                                    <p className="mt-1 text-sm font-medium text-foreground">
-                                        {department.employee_count ?? 0}{" "}
-                                        {department.employee_count === 1
-                                            ? "employee"
-                                            : "employees"}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Status and Edit */}
-                <div className="flex w-full shrink-0 items-center gap-3 lg:w-auto lg:pt-1">
-                    {/* Status */}
-                    <Select
-                        value={status}
-                        onValueChange={handleStatusChange}
-                    >
-                        <SelectTrigger
-                            className={`inline-flex h-8 w-auto min-w-25 shrink-0 justify-center gap-1.5 rounded-full border px-3 text-xs font-medium capitalize whitespace-nowrap ${
-                                statusStyles[
-                                    status as keyof typeof statusStyles
-                                ]
-                            }`}
-                        >
-                            <SelectValue />
-                            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                        </SelectTrigger>
-
-                        <SelectContent>
-                            {statusOptions.map((option) => (
-                                <SelectItem
-                                    key={option.value}
-                                    value={option.value}
-                                >
-                                    <div className="flex items-center gap-2">
-                                        <span
-                                            className={`h-1.5 w-1.5 rounded-full ${option.dotClass}`}
-                                        />
-                                        <span>{option.label}</span>
-                                    </div>
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-
-                    {/* Edit Department */}
-                    <button
-                        type="button"
-                        onClick={onEdit}
-                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#1078A9] bg-white px-3 text-xs font-medium whitespace-nowrap text-[#1078A9] transition hover:bg-[#1078A9]/5"
-                    >
-                        <Pencil className="h-3.5 w-3.5 shrink-0" />
-                        Edit Department
-                    </button>
-                </div>
-            </div>
+          <p className={cn("mt-1.5 max-w-3xl text-sm leading-6", department.description ? "text-slate-600" : "italic text-slate-400")}>
+            {department.description?.trim() || "No description yet. Add one so people know what this team does."}
+          </p>
         </div>
-    );
+
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" onClick={onEdit}>
+            <Pencil aria-hidden="true" /> Edit
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" aria-label="More actions">
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onSelect={() => navigate(`/employees?department=${department.id}`)}>
+                <Users /> View people in directory
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onEdit}>
+                <UserCog /> Change manager
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={copyLink}>
+                <Link2 /> Copy link
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {/* Key facts */}
+      <div className="grid grid-cols-1 divide-y divide-slate-100 border-t border-slate-100 bg-slate-50/50 px-5 sm:grid-cols-2 sm:divide-y-0 sm:px-1 lg:grid-cols-4 lg:divide-x">
+        <Fact icon={UserCog} label="Manager">
+          {manager ? (
+            <Link to={`/employees/${manager.id}`} className="flex items-center gap-2 hover:text-primary">
+              <PersonAvatar firstName={manager.first_name} lastName={manager.last_name} avatarUrl={manager.avatar_url} size="sm" />
+              <span className="truncate">
+                {manager.first_name} {manager.last_name}
+              </span>
+            </Link>
+          ) : (
+            <button type="button" onClick={onEdit} className="text-amber-700 hover:underline">
+              Not assigned · Assign
+            </button>
+          )}
+        </Fact>
+        <Fact icon={GitBranch} label="Reports to">
+          <span className={cn("truncate", !department.reports_to && "text-slate-400")}>
+            {department.reports_to || "Not set"}
+          </span>
+        </Fact>
+        <Fact icon={Users} label="Headcount">
+          {plural(department.employee_count ?? 0, "person", "people")}
+        </Fact>
+        <Fact icon={CalendarClock} label="Last updated">
+          <span title={`Created ${formatDate(department.created_at)}`}>{formatDate(department.updated_at)}</span>
+        </Fact>
+      </div>
+    </section>
+  );
 };
 
 export default DepartmentsDetailsHeader;

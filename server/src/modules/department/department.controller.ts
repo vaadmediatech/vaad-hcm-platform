@@ -7,7 +7,7 @@ export const createDepartmentController = async (req: Request, res: Response) =>
 
     const parsed = createDepartmentSchema.parse(req.body)
 
-    const department = await createDepartment(parsed);
+    const department = await createDepartment(parsed, req.user?.id);
 
     return res.status(201).json({
         success: true,

@@ -31,6 +31,13 @@ export interface UpdateDepartmentDto {
   name?: string;
   description?: string | null;
   status?: "active" | "inactive";
+  reports_to?: string | null;
+  role_purpose?: string | null;
+  core_responsibilities?: string[];
+  key_outputs?: string[];
+  kpis?: string[];
+  decision_authority?: string | null;
+  backup_continuity?: string | null;
 }
 
 export interface AssignDepartmentManagerDto {

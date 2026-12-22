@@ -1,10 +1,11 @@
 import prisma from "../../config/prisma.ts"
-import { getPresignedUrl } from "../../config/storage.ts";
+import { getAvatarUrl } from "../../config/storage.ts";
 import { AppError } from "../../errors/appError.ts";
 import { User } from "../employees/employee.service.ts";
 import { AssignDepartmentManagerDto, CreateDepartmentDto, UpdateDepartmentDto } from "./department.validator.ts"
+import { notifyDepartmentCreated, notifyDepartmentUpdated, notifyManagerChanged } from "./department.notifications.ts";
 
-export const createDepartment = async (data: CreateDepartmentDto) => {
+export const createDepartment = async (data: CreateDepartmentDto, actorId?: string) => {
 
     const existingDepartment = await prisma.department.findUnique({
         where: {
@@ -26,6 +27,8 @@ export const createDepartment = async (data: CreateDepartmentDto) => {
             status: data.status,
         },
     });
+
+    if (actorId) await notifyDepartmentCreated(department, actorId);
 
     return department;
 
@@ -53,6 +56,8 @@ export const getDepartmentById = async (id: string, user: User) => {
                 },
             },
             employees: {
+                // Terminated staff are history, not headcount (matches the list endpoint).
+                where: { employee: { status: { not: "terminated" } } },
                 select: {
                     employee: {
                         select: {
@@ -80,18 +85,14 @@ export const getDepartmentById = async (id: string, user: User) => {
     const formattedManager = manager
         ? {
             ...manager,
-            avatar_url: manager.avatar_url
-                ? await getPresignedUrl(manager.avatar_url)
-                : null,
+            avatar_url: await getAvatarUrl(manager.avatar_url),
         }
         : null;
 
     const formattedEmployees = await Promise.all(
         employees.map(async ({ employee }) => ({
             ...employee,
-            avatar_url: employee.avatar_url
-                ? await getPresignedUrl(employee.avatar_url)
-                : null,
+            avatar_url: await getAvatarUrl(employee.avatar_url),
         }))
     );
 
@@ -140,9 +141,7 @@ export const getDepartments = async (user: User) => {
 
     const formattedDepartments = await Promise.all(
         departments.map(async ({ employees, manager, ...department }) => {
-            const managerAvatarUrl = manager?.avatar_url
-                ? await getPresignedUrl(manager.avatar_url)
-                : null;
+            const managerAvatarUrl = await getAvatarUrl(manager?.avatar_url);
 
             return {
                 ...department,
@@ -201,6 +200,33 @@ export const updateDepartment = async ({
         where: { id },
         data,
     });
+
+    const profileFields = [
+        "reports_to",
+        "role_purpose",
+        "core_responsibilities",
+        "key_outputs",
+        "kpis",
+        "decision_authority",
+        "backup_continuity",
+    ] as const;
+
+    await notifyDepartmentUpdated(
+        {
+            before: department,
+            after: updatedDepartment,
+            profileChanged: profileFields.some(
+                (field) =>
+                    data[field] !== undefined &&
+                    JSON.stringify(data[field]) !== JSON.stringify(department[field])
+            ),
+        },
+        user.id
+    );
+
+    if (data.manager_id !== undefined && data.manager_id !== department.manager_id) {
+        await notifyManagerChanged(updatedDepartment, updatedDepartment.manager_id, department.manager_id, user.id);
+    }
 
     return updatedDepartment;
 };
@@ -305,8 +331,7 @@ export const assignDepartmentManager = async ({
         },
     });
 
-    // TODO: Notify employee
-    // TODO: Write audit log
+    await notifyManagerChanged(updatedDepartment, manager_id, department.manager_id, user.id);
 
     return updatedDepartment;
 };
@@ -328,6 +353,8 @@ export const teamMembers = async (departmentId: string) => {
                 },
             },
             employees: {
+                // Terminated staff are history, not headcount (matches the list endpoint).
+                where: { employee: { status: { not: "terminated" } } },
                 select: {
                     employee: {
                         select: {
@@ -355,9 +382,7 @@ export const teamMembers = async (departmentId: string) => {
     const manager = department.manager
         ? {
             ...department.manager,
-            avatar_url: department.manager.avatar_url
-                ? await getPresignedUrl(department.manager.avatar_url)
-                : null,
+            avatar_url: await getAvatarUrl(department.manager.avatar_url),
         }
         : null;
 
@@ -367,9 +392,7 @@ export const teamMembers = async (departmentId: string) => {
             .filter((employee) => employee.id !== department.manager_id)
             .map(async (employee) => ({
                 ...employee,
-                avatar_url: employee.avatar_url
-                    ? await getPresignedUrl(employee.avatar_url)
-                    : null,
+                avatar_url: await getAvatarUrl(employee.avatar_url),
             }))
     );
 
@@ -416,7 +439,7 @@ export const removeDepartmentManager = async (
         );
     }
 
-    return prisma.department.update({
+    const updated = await prisma.department.update({
         where: {
             id: departmentId,
         },
@@ -424,6 +447,10 @@ export const removeDepartmentManager = async (
             manager_id: null,
         },
     });
+
+    await notifyManagerChanged(updated, null, department.manager_id, user.id);
+
+    return updated;
 };
 
 export const teamRecentActivities = async (departmentId: string) => {
