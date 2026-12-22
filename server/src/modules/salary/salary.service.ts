@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../config/prisma.ts";
-import { getPresignedUrl } from "../../config/storage.ts";
+import { getAvatarUrl } from "../../config/storage.ts";
 import { AppError } from "../../errors/appError.ts";
 import { calculateSalary } from "./salary.calculation.ts";
 import { AdditionalEarningFrequency, CalculationBaseType, EmployeeSalaryFilters } from "./salary.types.ts";
@@ -253,9 +253,7 @@ export const getEmployeesWithSalary = async ({
           ? "ENDED"
           : "NOT_CONFIGURED";
 
-      const avatarUrl = employee.avatar_url
-        ? await getPresignedUrl(employee.avatar_url)
-        : null;
+      const avatarUrl = await getAvatarUrl(employee.avatar_url);
 
       return {
         employeeId: employee.id,

@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/command";
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -950,7 +951,7 @@ const AddEmployeeSalaryForm = ({
                 )}
 
                 {/* Footer */}
-                <div className="flex items-center justify-between border-t border-gray-200 pt-3">
+                <DialogFooter inset className="flex-row items-center justify-between sm:justify-between">
                     {currentStep === 2 ? (
                         <Button
                             type="button"
@@ -995,7 +996,7 @@ const AddEmployeeSalaryForm = ({
                                 : "Create Salary"}
                         </Button>
                     )}
-                </div>
+                </DialogFooter>
             </form>
 
             {/* Small Add/Edit Earning Dialog */}
@@ -1010,19 +1011,19 @@ const AddEmployeeSalaryForm = ({
                     }
                 }}
             >
-                <DialogContent className="w-[calc(100%-2rem)] max-w-105 gap-4 p-4 sm:p-5 bg-white">
-                    <DialogHeader className="space-y-1">
-                        <DialogTitle className="text-base">
+                <DialogContent size="sm">
+                    <DialogHeader>
+                        <DialogTitle>
                             {editingEarningIndex !== null
                                 ? "Edit earning"
                                 : "Add earning"}
                         </DialogTitle>
-                        <DialogDescription className="text-xs">
+                        <DialogDescription>
                             Enter the details for this additional earning.
                         </DialogDescription>
                     </DialogHeader>
 
-                    <div className="space-y-3">
+                    <DialogBody className="space-y-3">
                         {/* Earning name */}
                         <div className="space-y-1.5">
                             <Label htmlFor="earningName" className="text-xs">
@@ -1263,9 +1264,9 @@ const AddEmployeeSalaryForm = ({
                             </>
                         )}
 
-                    </div>
+                    </DialogBody>
 
-                    <DialogFooter className="flex-row justify-end gap-2 sm:justify-end">
+                    <DialogFooter>
                         <Button
                             type="button"
                             variant="outline"

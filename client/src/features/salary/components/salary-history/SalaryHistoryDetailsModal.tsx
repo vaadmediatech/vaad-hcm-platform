@@ -11,22 +11,14 @@ import {
     Trash2,
 } from "lucide-react";
 
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
 
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
@@ -38,7 +30,6 @@ import type { EmployeeSalaryHistory } from "../../types/salary.types";
 import { useDeleteSalaryHistory } from "../../hooks/useDeleteSalaryHistory";
 import { useAuthStore } from "@/store/auth.store";
 import { useState } from "react";
-import ButtonLoader from "@/components/common/ButtonLoader";
 
 interface SalaryHistoryDetailsModalProps {
     open: boolean;
@@ -82,18 +73,18 @@ const SalaryHistoryDetailsModal = ({
 
     if (!salary) return null;
 
-    const isAdmin = user?.role === "admin" || "hr";
+    const isAdmin = user?.role === "admin" || user?.role === "hr";
     const canDelete = isAdmin && salary.endDate !== null;
 
-    const handleDelete = () => {
-        if (!canDelete || deleteHistory.isPending) return;
+    const handleDelete = async () => {
+        if (!canDelete) return false;
 
-        deleteHistory.mutate(salary.id, {
-            onSuccess: () => {
-                setConfirmDeleteOpen(false);
-                onOpenChange(false);
-            },
-        });
+        try {
+            await deleteHistory.mutateAsync(salary.id);
+            onOpenChange(false);
+        } catch {
+            return false; // the mutation hook reports the error
+        }
     };
 
     const overviewItems = [
@@ -122,46 +113,27 @@ const SalaryHistoryDetailsModal = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="flex max-h-[92vh] max-w-4xl flex-col gap-0 overflow-hidden border border-gray-200 bg-white p-0 shadow-2xl">
+            <DialogContent size="xl">
 
-                {/* Header */}
-                <DialogHeader className="shrink-0 border-b border-gray-100 px-6 py-5 sm:px-8">
-                    <div className="flex items-start justify-between gap-4">
-                        <div className="flex items-start gap-4">
-                            <div
-                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-                                style={{
-                                    backgroundColor: `${BRAND_COLOR}12`,
-                                    color: BRAND_COLOR,
-                                }}
-                            >
-                                <History className="h-5 w-5" />
-                            </div>
-
-                            <div>
-                                <DialogTitle className="text-lg font-semibold tracking-tight text-gray-900">
-                                    Salary History Details
-                                </DialogTitle>
-
-                                <DialogDescription className="mt-1 max-w-lg text-sm leading-5 text-gray-500">
-                                    Historical compensation record and salary breakdown
-                                    for this employee.
-                                </DialogDescription>
-                            </div>
-                        </div>
-
+                <DialogHeader icon={<History />}>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <DialogTitle>Salary history details</DialogTitle>
                         <Badge
                             variant="outline"
-                            className="shrink-0 border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700"
+                            className="border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700"
                         >
                             <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-amber-500" />
                             Ended
                         </Badge>
                     </div>
+                    <DialogDescription>
+                        Historical compensation record and salary breakdown for this employee.
+                    </DialogDescription>
                 </DialogHeader>
 
+
                 {/* Scrollable content */}
-                <div className="min-h-0 flex-1 space-y-7 overflow-y-auto px-6 py-6 sm:px-8">
+                <DialogBody className="space-y-7 pt-2">
 
                     {/* Salary period */}
                     <section>
@@ -418,81 +390,59 @@ const SalaryHistoryDetailsModal = ({
                             and does not represent their current salary.
                         </p>
                     </div>
-                </div>
+                </DialogBody>
 
-                {/* Fixed footer */}
-                <div className="flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 bg-white px-6 py-4 sm:px-8">
-                    <p className="hidden text-xs text-gray-400 sm:block">
-                        Historical salary record
+                <DialogFooter className="sm:justify-between">
+                    <p className="hidden text-xs text-muted-light sm:block">
+                        Historical salary record · read-only
                     </p>
 
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-gray-100 bg-white px-6 py-4 sm:px-8">
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row">
                         <Button
                             type="button"
                             variant="outline"
-                            disabled={deleteHistory.isPending}
+                            size="lg"
+                            className="px-4"
+                            disabled={isDeleting}
                             onClick={() => onOpenChange(false)}
                         >
                             Close
                         </Button>
                         {canDelete && (
-                            <AlertDialog
+                            <ConfirmDialog
                                 open={confirmDeleteOpen}
-                                onOpenChange={(open) => {
-                                    if (!isDeleting) setConfirmDeleteOpen(open);
-                                }}
-                            >
-                                <AlertDialogTrigger asChild>
-                                    <Button type="button" variant="destructive" disabled={isDeleting}>
-                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                onOpenChange={setConfirmDeleteOpen}
+                                trigger={
+                                    <Button type="button" variant="destructive" size="lg" className="px-4" disabled={isDeleting}>
+                                        <Trash2 aria-hidden="true" />
                                         Delete salary history
                                     </Button>
-                                </AlertDialogTrigger>
-
-                                <AlertDialogContent className="max-w-100 gap-0 rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-                                    <AlertDialogHeader className="space-y-2 text-left">
-                                        <AlertDialogTitle className="text-base font-semibold text-slate-900">
-                                            Delete salary history
-                                        </AlertDialogTitle>
-
-                                        <AlertDialogDescription className="text-sm leading-6 text-slate-500">
-                                            Delete the salary structure effective{" "}
-                                            <span className="font-medium text-slate-900">
-                                                {formatDate(salary.effectiveDate)}
-                                            </span>{" "}
-                                            with an end date of{" "}
-                                            <span className="font-medium text-slate-900">
-                                                {formatDate(salary.endDate)}
-                                            </span>
-                                            ? This permanently removes its salary components and additional
-                                            earnings.
-                                        </AlertDialogDescription>
-                                    </AlertDialogHeader>
-
-                                    <AlertDialogFooter className="mt-6 flex-row justify-end gap-2 border-0 bg-white p-0 shadow-none">
-                                        <AlertDialogCancel
-                                            disabled={isDeleting}
-                                            className="mt-0 h-9 cursor-pointer rounded-md border-slate-200 bg-white px-4 text-sm font-medium text-slate-600 shadow-none hover:bg-slate-50"
-                                        >
-                                            Cancel
-                                        </AlertDialogCancel>
-
-                                        <AlertDialogAction
-                                            disabled={isDeleting}
-                                            onClick={(event) => {
-                                                event.preventDefault();
-                                                handleDelete();
-                                            }}
-                                            className="h-9 cursor-pointer rounded-md border-0 bg-red-600 px-4 text-sm font-medium text-white shadow-none hover:bg-red-700 focus-visible:ring-red-500"
-                                        >
-                                            {isDeleting ? <ButtonLoader text="Deleting..." /> : "Delete"}
-                                        </AlertDialogAction>
-                                    </AlertDialogFooter>
-                                </AlertDialogContent>
-                            </AlertDialog>
+                                }
+                                tone="danger"
+                                title="Delete this salary history?"
+                                description={
+                                    <>
+                                        The salary structure effective{" "}
+                                        <span className="font-medium text-foreground">
+                                            {formatDate(salary.effectiveDate)}
+                                        </span>{" "}
+                                        and ended{" "}
+                                        <span className="font-medium text-foreground">
+                                            {formatDate(salary.endDate)}
+                                        </span>{" "}
+                                        will be permanently removed with its salary components and
+                                        additional earnings.
+                                    </>
+                                }
+                                confirmLabel="Delete"
+                                pendingLabel="Deleting…"
+                                isPending={isDeleting}
+                                onConfirm={handleDelete}
+                            />
                         )}
                     </div>
-                </div>
+                </DialogFooter>
+
             </DialogContent>
         </Dialog>
     );

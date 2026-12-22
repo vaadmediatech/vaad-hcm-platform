@@ -1,5 +1,7 @@
+import { Wallet } from "lucide-react";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -21,20 +23,24 @@ const ReviewEmployeeSalaryModal = ({
 }: ReviewEmployeeSalaryModalProps) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-137.5 bg-white">
-        <DialogHeader>
-          <DialogTitle>Review Employee Salary</DialogTitle>
+      <DialogContent className="max-w-xl">
+        <DialogHeader icon={<Wallet />}>
+          <DialogTitle>Review employee salary</DialogTitle>
           <DialogDescription>
             Review and update the employee's salary structure and
             compensation details.
           </DialogDescription>
         </DialogHeader>
 
-        <ReviewEmployeeSalaryForm
+        <DialogBody>
+
+          <ReviewEmployeeSalaryForm
           key={employee.employeeId}
           employee={employee}
           onSuccess={() => onOpenChange(false)}
         />
+
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );
