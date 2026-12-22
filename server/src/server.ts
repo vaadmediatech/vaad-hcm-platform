@@ -25,6 +25,9 @@ async function startServer() {
         if (process.env.ENABLE_CRON_JOBS !== 'false') {
             await import('./jobs/leaveBalance.job.ts');
             await import('./jobs/documentExpiry.job.ts');
+            await import('./jobs/contractExpiry.job.ts');
+            await import('./jobs/onboardingReminder.job.ts');
+            await import('./jobs/authCleanup.job.ts');
             console.log('Scheduled jobs registered');
         }
 
