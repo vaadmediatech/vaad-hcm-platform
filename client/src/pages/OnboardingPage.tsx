@@ -1,170 +1,113 @@
-import { useState } from "react";
+import AssignmentSheet from "@/features/onboarding/components/AssignmentSheet";
+import MyOnboarding from "@/features/onboarding/components/MyOnboarding";
+import OnboardingLibrary from "@/features/onboarding/components/OnboardingLibrary";
+import TeamProgress from "@/features/onboarding/components/TeamProgress";
+import { useMyOnboarding } from "@/features/onboarding/hooks/useOnboarding";
+import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth.store";
+import { BookOpen, ListChecks, Users, type LucideIcon } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
-import {
-  FileText,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  Video,
-} from "lucide-react";
+type Tab = "mine" | "team" | "library";
 
-import EmptyState from "@/components/common/EmptyState";
-import ErrorState from "@/components/common/ErrorState";
-import PageLoader from "@/components/common/PageLoader";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+const TAB_META: Record<Tab, { label: string; icon: LucideIcon }> = {
+  mine: { label: "My onboarding", icon: ListChecks },
+  team: { label: "Team progress", icon: Users },
+  library: { label: "Library", icon: BookOpen },
+};
 
-import DeleteOnboardingMaterialModal from "@/features/onboarding/components/DeleteOnboardingMaterialModal";
-import EditOnboardingMaterialModal from "@/features/onboarding/components/EditOnboardingMaterialModal";
-import OnboardingToolBar from "@/features/onboarding/components/OnboardingToolBar";
-import { useOnboardingMaterials } from "@/features/onboarding/hooks/useOnboardingMaterials";
-import type { OnboardingMaterial } from "@/features/onboarding/types/onboarding.types";
-
+/*
+ * One page for everyone:
+ * - employees see their own checklist
+ * - managers also follow their direct reports
+ * - admin/HR also follow everyone and manage the library
+ */
 const OnboardingPage = () => {
-  const { data, isLoading, isError } = useOnboardingMaterials();
+  const role = useAuthStore((state) => state.user?.role);
+  const isStaff = role === "admin" || role === "hr";
+  const canWatchTeam = isStaff || role === "manager";
+  const [params, setParams] = useSearchParams();
+  const { data: mine } = useMyOnboarding();
 
-  const [editingMaterial, setEditingMaterial] =
-    useState<OnboardingMaterial | null>(null);
+  const tabs: Tab[] = [
+    // Staff without their own onboarding don't need an empty "mine" tab first.
+    ...(!isStaff || mine ? (["mine"] as const) : []),
+    ...(canWatchTeam ? (["team"] as const) : []),
+    ...(isStaff ? (["library"] as const) : []),
+  ];
 
-  const [deletingMaterial, setDeletingMaterial] =
-    useState<OnboardingMaterial | null>(null);
+  const requested = params.get("tab") as Tab | null;
+  const fallback: Tab = mine && mine.status === "IN_PROGRESS" ? "mine" : canWatchTeam ? "team" : "mine";
+  const activeTab: Tab = requested && tabs.includes(requested) ? requested : tabs.includes(fallback) ? fallback : tabs[0];
+  const selectedEmployee = params.get("employee");
 
-  const materials = data?.data ?? [];
+  const update = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+    }
+    setParams(next, { replace: true });
+  };
 
   return (
-    <>
-      <div className="space-y-6">
-        <OnboardingToolBar />
+    <div className="space-y-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">Onboarding</h1>
+        <p className="text-sm text-slate-500">
+          {isStaff
+            ? "What new hires work through, and how far each person has got."
+            : role === "manager"
+              ? "Your own onboarding, and how your team is getting on."
+              : "Everything you need to get started at VAAD, in order."}
+        </p>
+      </header>
 
-        {isLoading && (
-          <div className="flex items-center justify-center py-12">
-            <PageLoader />
-          </div>
-        )}
-
-        {isError && (
-          <div className="flex items-center justify-center py-12">
-            <ErrorState message="Failed to load onboarding materials." />
-          </div>
-        )}
-
-        {!isLoading && !isError && materials.length === 0 && (
-          <EmptyState
-            title="No onboarding materials"
-            description="Add documents or videos for employees to access during onboarding."
-          />
-        )}
-
-        {!isLoading && !isError && materials.length > 0 && (
-          <div className="space-y-3">
-            {materials.map((material) => {
-              const Icon =
-                material.type === "VIDEO" ? Video : FileText;
-
+      {tabs.length > 1 && (
+        <div className="sticky top-0 z-20 -mx-1 border-b border-slate-200 bg-slate-50/90 px-1 backdrop-blur supports-[backdrop-filter]:bg-slate-50/75">
+          <div role="tablist" aria-label="Onboarding sections" className="flex gap-6 overflow-x-auto">
+            {tabs.map((tab) => {
+              const { label, icon: Icon } = TAB_META[tab];
+              const selected = activeTab === tab;
               return (
-                <div
-                  key={material.id}
-                  className="flex items-center gap-4 rounded-lg border border-gray-200 bg-white px-5 py-4"
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  id={`onboarding-tab-${tab}`}
+                  aria-selected={selected}
+                  aria-controls={`onboarding-panel-${tab}`}
+                  onClick={() => update({ tab, employee: null })}
+                  className={cn(
+                    "relative flex h-12 shrink-0 items-center gap-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full",
+                    selected ? "text-primary after:bg-primary" : "text-slate-500 after:bg-transparent hover:text-foreground"
+                  )}
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100">
-                    <Icon className="h-5 w-5 text-gray-500" />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-sm font-semibold text-gray-900">
-                      {material.title}
-                    </h3>
-
-                    {material.description && (
-                      <p className="mt-1 truncate text-sm text-gray-500">
-                        {material.description}
-                      </p>
-                    )}
-                  </div>
-
-                  <span className="text-xs font-medium text-gray-500">
-                    {material.type}
-                  </span>
-
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="cursor-pointer text-sm font-medium text-[#1078A9]"
-                    onClick={() =>
-                      window.open(material.documentUrl, "_blank")
-                    }
-                  >
-                    View
-                  </Button>
-
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 cursor-pointer bg-white"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                        <span className="sr-only">
-                          Open actions
-                        </span>
-                      </Button>
-                    </DropdownMenuTrigger>
-
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onClick={() =>
-                          setEditingMaterial(material)
-                        }
-                      >
-                        <Pencil className="mr-2 h-4 w-4" />
-                        Edit
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem
-                        className="cursor-pointer text-red-600 focus:text-red-600"
-                        onClick={() =>
-                          setDeletingMaterial(material)
-                        }
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {label}
+                  {tab === "mine" && mine && mine.status === "IN_PROGRESS" && (
+                    <span className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular-nums", selected ? "bg-primary/10 text-primary" : "bg-slate-200/70 text-slate-600")}>
+                      {mine.percent}%
+                    </span>
+                  )}
+                </button>
               );
             })}
           </div>
-        )}
+        </div>
+      )}
+
+      <div role={tabs.length > 1 ? "tabpanel" : undefined} id={`onboarding-panel-${activeTab}`} aria-labelledby={tabs.length > 1 ? `onboarding-tab-${activeTab}` : undefined}>
+        {activeTab === "mine" && <MyOnboarding />}
+        {activeTab === "team" && <TeamProgress canManage={isStaff} onSelect={(employeeId) => update({ employee: employeeId })} />}
+        {activeTab === "library" && <OnboardingLibrary />}
       </div>
 
-      <EditOnboardingMaterialModal
-        material={editingMaterial}
-        open={editingMaterial !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEditingMaterial(null);
-          }
-        }}
-      />
-
-      <DeleteOnboardingMaterialModal
-        material={deletingMaterial}
-        open={deletingMaterial !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeletingMaterial(null);
-          }
-        }}
-      />
-    </>
+      {canWatchTeam && (
+        <AssignmentSheet employeeId={activeTab === "team" ? selectedEmployee : null} canManage={isStaff} onClose={() => update({ employee: null })} />
+      )}
+    </div>
   );
 };
 
