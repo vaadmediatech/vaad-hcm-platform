@@ -28,12 +28,6 @@ const EmployeeDocuments = ({
 
   const employeeName = `${employee.personal.first_name} ${employee.personal.last_name}`;
 
-  console.log("Employee Documents:", {
-    employeeId: employee.id,
-    employeeName: `${employee.personal.first_name} ${employee.personal.last_name}`,
-    documents,
-  });
-
   const handleViewDocument = (document: EmployeeDocument) => {
     if (!document.fileUrl) return;
 

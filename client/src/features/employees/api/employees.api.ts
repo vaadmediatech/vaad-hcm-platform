@@ -1,5 +1,5 @@
 import { api } from "@/lib"
-import type { ApiResponse, CreateEmployeePayload, CreateEmployeeResponse, Employee, EmployeeFilters, EmployeeListResponse, EmployeeResponse, Manager, UpdateEmployeeDTO } from "../types/employee.types"
+import type { ApiResponse, ContractEndingItem, CreateEmployeePayload, CreateEmployeeResponse, Employee, EmployeeFilters, EmployeeListResponse, EmployeeResponse, Manager, UpdateEmployeeDTO } from "../types/employee.types"
 import axios from "axios"
 
 
@@ -102,3 +102,10 @@ export const terminateEmployee = async (employeeId: string): Promise<EmployeeRes
         throw error;
     }
 };
+export const getContractsEnding = async (days = 60): Promise<ContractEndingItem[]> => {
+    const { data } = await api.get<{ success: boolean; data: ContractEndingItem[] }>(
+        "/api/employees/contracts-ending",
+        { params: { days } }
+    );
+    return data.data;
+}

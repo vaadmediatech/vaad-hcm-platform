@@ -1,86 +1,85 @@
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  MoreHorizontal,
-  Eye,
-  Pencil,
-  UserX,
-} from "lucide-react";
+import { ExternalLink, MoreHorizontal, PanelRight, UserX } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useCanDeactivate } from "../hooks/useCanDeactivate";
 import type { EmployeeListItem } from "../types/employee.types";
-import { useDeactivateEmployee } from "@/features/employees/hooks/useDeactivateEmployee";
-import { toast } from "sonner";
+import DeactivateEmployeeDialog from "./DeactivateEmployeeDialog";
 
 interface EmployeeActionsProps {
   employee: EmployeeListItem;
+  onQuickView: () => void;
 }
 
-const EmployeeActions = ({ employee }: EmployeeActionsProps) => {
+const itemClass = "cursor-pointer gap-2.5 rounded-md px-2 py-2 text-sm focus:bg-slate-100";
+
+const EmployeeActions = ({ employee, onQuickView }: EmployeeActionsProps) => {
   const navigate = useNavigate();
-  
-  const { mutateAsync: deactivate, isPending } = useDeactivateEmployee();
+  const canDeactivate = useCanDeactivate(employee);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const handleDeactivate = async () => {
-  try {
-    await deactivate(employee.id);
-
-    toast.success(
-      `${employee.first_name} ${employee.last_name} has been deactivated`
-    );
-  } catch (error) {
-    console.error(error);
-    toast.error("Failed to deactivate employee");
-  }
-};
+  const fullName = `${employee.first_name} ${employee.last_name}`;
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="icon"
-          className="hover:bg-slate-100 hover:border-slate-300"
-        >
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Actions for ${fullName}`}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-slate-100"
+          >
+            <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </DropdownMenuTrigger>
 
-      <DropdownMenuContent
-        align="end"
-        sideOffset={6}
-        className="z-50 w-42 rounded-md border border-border bg-white shadow-xl"
-      >
-        <DropdownMenuItem
-          onClick={() => navigate(`/employees/${employee.id}`)}
-          className="cursor-pointer"
+        <DropdownMenuContent
+          align="end"
+          sideOffset={4}
+          onClick={(e) => e.stopPropagation()}
+          className="w-48 rounded-lg border border-border bg-white p-1 shadow-lg ring-0"
         >
-          <Eye className="mr-2 h-4 w-4 text-primary" />
-          View Profile
-        </DropdownMenuItem>
+          <DropdownMenuItem className={itemClass} onSelect={onQuickView}>
+            <PanelRight aria-hidden="true" className="text-muted" />
+            Quick view
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className={itemClass}
+            onSelect={() => navigate(`/employees/${employee.id}`)}
+          >
+            <ExternalLink aria-hidden="true" className="text-muted" />
+            Open full profile
+          </DropdownMenuItem>
 
-        <DropdownMenuItem
-          onClick={() => navigate(`/employees/${employee.id}`)}
-          className="cursor-pointer"
-        >
-          <Pencil className="mr-2 h-4 w-4 text-blue-600" />
-          Edit Details
-        </DropdownMenuItem>
+          {canDeactivate && (
+            <>
+              <DropdownMenuSeparator className="my-1 bg-border" />
+              <DropdownMenuItem
+                variant="destructive"
+                className={itemClass}
+                onSelect={() => setConfirmOpen(true)}
+              >
+                <UserX aria-hidden="true" />
+                Deactivate…
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
 
-        <DropdownMenuItem
-          onClick={handleDeactivate}
-          disabled={isPending}
-          className="cursor-pointer text-red-600 focus:text-red-600"
-        >
-          <UserX className="mr-2 h-4 w-4" />
-            {isPending ? "Deactivating..." : "Deactivate"}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      <DeactivateEmployeeDialog
+        employee={employee}
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+      />
+    </>
   );
 };
 

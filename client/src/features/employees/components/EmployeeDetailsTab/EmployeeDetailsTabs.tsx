@@ -1,15 +1,7 @@
-import {
-  FileText,
-  GraduationCap,
-  LayoutDashboard,
-  Wallet,
-} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { FileText, GraduationCap, LayoutDashboard, Wallet } from "lucide-react";
 
-export type EmployeeDetailsTab =
-  | "overview"
-  | "documents"
-  | "salary"
-  | "onboarding";
+export type EmployeeDetailsTab = "overview" | "documents" | "salary" | "onboarding";
 
 interface EmployeeDetailsTabsProps {
   activeTab: EmployeeDetailsTab;
@@ -17,64 +9,47 @@ interface EmployeeDetailsTabsProps {
 }
 
 const tabs = [
-  {
-    id: "overview" as const,
-    label: "Overview",
-    icon: LayoutDashboard,
-  },
-  {
-    id: "documents" as const,
-    label: "Documents",
-    icon: FileText,
-  },
-  {
-    id: "salary" as const,
-    label: "Salary Structure",
-    icon: Wallet,
-  },
-  {
-    id: "onboarding" as const,
-    label: "Onboarding",
-    icon: GraduationCap,
-  },
+  { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
+  { id: "documents" as const, label: "Documents", icon: FileText },
+  { id: "salary" as const, label: "Compensation", icon: Wallet },
+  { id: "onboarding" as const, label: "Onboarding", icon: GraduationCap },
 ];
 
-const EmployeeDetailsTabs = ({
-  activeTab,
-  onTabChange,
-}: EmployeeDetailsTabsProps) => {
-  return (
-    <div className="mt-6 border-b border-gray-200">
-      <div className="grid grid-cols-2 gap-x-3 sm:gap-x-6 lg:flex lg:gap-6">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
+/* Underlined tab bar that sticks under the top bar while the profile scrolls. */
+const EmployeeDetailsTabs = ({ activeTab, onTabChange }: EmployeeDetailsTabsProps) => (
+  <div className="sticky top-0 z-20 -mx-1 bg-background/90 px-1 backdrop-blur supports-backdrop-filter:bg-background/75">
+    <div
+      role="tablist"
+      aria-label="Profile sections"
+      className="flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none]"
+    >
+      {tabs.map((tab) => {
+        const Icon = tab.icon;
+        const selected = activeTab === tab.id;
 
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onTabChange(tab.id)}
-              aria-current={isActive ? "page" : undefined}
-              className={`relative flex min-w-0 items-center justify-center gap-2 px-2 py-3 text-center text-sm font-medium transition-colors cursor-pointer lg:flex-none lg:justify-start lg:px-0 ${
-                isActive
-                  ? "text-[#1078A9]"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-
-              <span className="truncate">{tab.label}</span>
-
-              {isActive && (
-                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#1078A9]" />
-              )}
-            </button>
-          );
-        })}
-      </div>
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`profile-tab-${tab.id}`}
+            aria-selected={selected}
+            aria-controls={`profile-panel-${tab.id}`}
+            onClick={() => onTabChange(tab.id)}
+            className={cn(
+              "relative -mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              selected
+                ? "border-primary text-primary"
+                : "border-transparent text-muted hover:border-slate-300 hover:text-foreground"
+            )}
+          >
+            <Icon aria-hidden="true" className="h-4 w-4" />
+            {tab.label}
+          </button>
+        );
+      })}
     </div>
-  );
-};
+  </div>
+);
 
 export default EmployeeDetailsTabs;

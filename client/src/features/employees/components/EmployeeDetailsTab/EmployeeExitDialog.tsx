@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { format } from "date-fns";
-import { AlertTriangle, CalendarDays } from "lucide-react";
+import { AlertTriangle, CalendarDays, Loader2 } from "lucide-react";
 
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -43,18 +44,18 @@ const exitConfig: Record<
     }
 > = {
     resigned: {
-        title: "Record Employee Resignation?",
-        action: "Confirm Resignation",
+        title: "Record resignation?",
+        action: "Record resignation",
         description: "Their status will be changed to resigned.",
     },
     terminated: {
-        title: "Terminate Employee?",
-        action: "Confirm Termination",
+        title: "Terminate employee?",
+        action: "Terminate",
         description: "Their status will be changed to terminated.",
     },
     dismissed: {
-        title: "Dismiss Employee?",
-        action: "Confirm Dismissal",
+        title: "Dismiss employee?",
+        action: "Dismiss",
         description: "Their status will be changed to dismissed.",
     },
 };
@@ -89,47 +90,41 @@ const EmployeeExitDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="max-w-105 rounded-xl border border-gray-200 bg-white p-6">
-                <DialogHeader className="items-center text-center">
-                    <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-red-50">
-                        <AlertTriangle className="h-6 w-6 text-red-600" />
-                    </div>
-
-                    <DialogTitle className="text-lg font-semibold text-slate-900">
-                        {config.title}
-                    </DialogTitle>
-
-                    <DialogDescription className="text-sm leading-6 text-slate-500">
-                        Are you sure you want to proceed for{" "}
-                        <span className="font-medium text-slate-700">
-                            {employeeName}
-                        </span>
-                        ? {config.description}
+            <DialogContent size="sm" className="max-w-md">
+                <DialogHeader icon={<AlertTriangle />} tone="danger">
+                    <DialogTitle>{config.title}</DialogTitle>
+                    <DialogDescription>
+                        This applies to{" "}
+                        <span className="font-medium text-foreground">{employeeName}</span>.{" "}
+                        {config.description}
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="mt-4 space-y-2">
-                    <Label>
-                        Exit Date <span className="text-red-600">*</span>
+                <DialogBody className="space-y-2 sm:pl-20">
+                    <Label htmlFor="exit-date">
+                        Exit date <span className="text-red-600">*</span>
                     </Label>
 
                     <Popover>
                         <PopoverTrigger asChild>
                             <Button
+                                id="exit-date"
                                 type="button"
                                 variant="outline"
+                                size="lg"
                                 disabled={isPending}
-                                className="w-full justify-start bg-white! text-left font-normal hover:bg-gray-200! focus-visible:ring-2 focus-visible:ring-[#1078A9] cursor-pointer"
+                                className="w-full justify-start text-left font-normal"
                             >
-                                <CalendarDays className="mr-2 h-4 w-4 text-gray-400" />
-                                {exitDate ? format(exitDate, "PPP") : "Select exit date"}
+                                <CalendarDays aria-hidden="true" className="text-muted" />
+                                {exitDate ? (
+                                    format(exitDate, "PPP")
+                                ) : (
+                                    <span className="text-muted">Select exit date</span>
+                                )}
                             </Button>
                         </PopoverTrigger>
 
-                        <PopoverContent
-                            className="w-auto bg-white p-0"
-                            align="start"
-                        >
+                        <PopoverContent className="w-auto bg-white p-0" align="start">
                             <Calendar
                                 mode="single"
                                 selected={exitDate}
@@ -140,29 +135,31 @@ const EmployeeExitDialog = ({
                         </PopoverContent>
                     </Popover>
 
-                    <p className="text-xs text-slate-500">
-                        Select the employee's effective exit date.
-                    </p>
-                </div>
+                    <p className="text-xs text-muted">The employee's effective last day.</p>
+                </DialogBody>
 
-                <DialogFooter className="mt-4 flex-row justify-center gap-3 sm:justify-center">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
+                        size="lg"
+                        className="px-4"
                         onClick={() => handleOpenChange(false)}
                         disabled={isPending}
-                        className="min-w-25 border-primary text-secondary hover:bg-secondary/5"
                     >
                         Cancel
                     </Button>
 
                     <Button
                         type="button"
+                        variant="danger"
+                        size="lg"
+                        className="px-4"
                         onClick={handleConfirm}
                         disabled={isPending || !exitDate}
-                        className="min-w-25 bg-red-600 text-white hover:bg-red-700"
                     >
-                        {isPending ? "Saving..." : config.action}
+                        {isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
+                        {isPending ? "Saving…" : config.action}
                     </Button>
                 </DialogFooter>
             </DialogContent>

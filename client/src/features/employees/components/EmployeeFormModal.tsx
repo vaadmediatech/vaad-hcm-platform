@@ -1,217 +1,354 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import axios from "axios";
+import { BadgeCheck, CalendarClock, Clock, GraduationCap, KeyRound, Loader2, UserPlus } from "lucide-react";
+import { useState } from "react";
+import { useForm, useWatch, type FieldPath } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { Button } from "@/components/ui/button";
 import {
     Dialog,
     DialogContent,
-    DialogHeader,
+    DialogDescription,
+    DialogFooter,
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
+import PersonAvatar from "@/components/common/PersonAvatar";
+import { cn } from "@/lib/utils";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-
-import { useState } from "react";
-import { UserPlus } from "lucide-react";
-import { format } from "date-fns";
-import DatePicker from "react-datepicker";
-import "react-datepicker/dist/react-datepicker.css";
+import { EMPLOYMENT_TYPE_OPTIONS, isFixedTerm } from "../constants/employeeProfile";
 import { useCreateEmployee } from "../hooks/useCreateEmployee";
-import { toast } from "sonner";
-import ButtonLoader from "@/components/common/ButtonLoader";
-import { useAuthStore } from "@/store/auth.store";
+import NewEmployeeCredentials, { type CreatedEmployee } from "./NewEmployeeCredentials";
+import EmploymentTypeBadge from "./EmploymentTypeBadge";
+import { Field, FieldGroup } from "./EditEmployeeModal/FormParts";
+import { inputClass } from "./EditEmployeeModal/formStyles";
+import type { EmploymentType } from "../types/employee.types";
 
+const typeIcons: Record<EmploymentType, typeof BadgeCheck> = {
+    "full-time": BadgeCheck,
+    "part-time": Clock,
+    contract: CalendarClock,
+    intern: GraduationCap,
+};
 
-interface EmployeeForm {
-    first_name: string;
-    last_name: string;
-    email: string;
-    phone: string;
-    job_title: string;
-    hire_date: string;
-}
+// Mirrors the server's createEmployeeSchema so most mistakes are caught before sending.
+const schema = z
+    .object({
+        employment_type: z.enum(["full-time", "part-time", "contract", "intern"]),
+        first_name: z.string().trim().min(2, "At least 2 characters"),
+        last_name: z.string().trim().min(2, "At least 2 characters"),
+        email: z.email("Enter a valid email address"),
+        phone: z.string().trim().optional(),
+        job_title: z.string().trim().optional(),
+        hire_date: z.string().min(1, "Select the start date"),
+        contract_end_date: z.string().optional(),
+    })
+    .superRefine((value, ctx) => {
+        if (!isFixedTerm(value.employment_type)) return;
 
-const initialForm: EmployeeForm = {
+        if (!value.contract_end_date) {
+            ctx.addIssue({ code: "custom", path: ["contract_end_date"], message: "Select the end date" });
+        } else if (value.hire_date && value.contract_end_date <= value.hire_date) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["contract_end_date"],
+                message: "Must be after the start date",
+            });
+        }
+    });
+
+type FormValues = z.infer<typeof schema>;
+
+const defaults: FormValues = {
+    employment_type: "full-time",
     first_name: "",
     last_name: "",
     email: "",
     phone: "",
     job_title: "",
     hire_date: "",
+    contract_end_date: "",
 };
 
+/* "Add employee" dialog: pick the employment type first, then the details it needs. */
 const EmployeeFormModal = () => {
     const [open, setOpen] = useState(false);
-    const [form, setForm] = useState<EmployeeForm>(initialForm);
-    const [hireDate, setHireDate] = useState<Date | null>(null);
+    const [created, setCreated] = useState<CreatedEmployee | null>(null);
+    const { isPending, mutateAsync } = useCreateEmployee();
 
-    const user = useAuthStore((state) => state.user)
+    const {
+        register,
+        handleSubmit,
+        control,
+        reset,
+        setError,
+        setValue,
+        formState: { errors },
+    } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
 
-    const { isPending, mutateAsync } = useCreateEmployee()
+    const employmentType = useWatch({ control, name: "employment_type" });
+    const hireDate = useWatch({ control, name: "hire_date" });
+    const firstName = useWatch({ control, name: "first_name" });
+    const lastName = useWatch({ control, name: "last_name" });
+    const jobTitle = useWatch({ control, name: "job_title" });
+    const fixedTerm = isFixedTerm(employmentType);
+    const termLabel = employmentType === "intern" ? "Internship end date" : "Contract end date";
 
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setForm(prev => ({
-            ...prev,
-            [e.target.name]: e.target.value,
-        }));
-
+    const handleOpenChange = (next: boolean) => {
+        if (isPending) return;
+        if (!next) {
+            reset(defaults); // start clean next time
+            setCreated(null);
+        }
+        setOpen(next);
     };
 
-    const handleSubmit = async (e: React.ChangeEvent<HTMLFormElement>) => {
-        e.preventDefault();
+    const onSubmit = async (values: FormValues) => {
         try {
-            await mutateAsync(form)
-            toast.success("Employee created successfully");
-            setForm(initialForm)
-            setHireDate(null)
-            setOpen(false)
+            const response = await mutateAsync({
+                first_name: values.first_name,
+                last_name: values.last_name,
+                email: values.email,
+                phone: values.phone || undefined,
+                job_title: values.job_title || undefined,
+                hire_date: values.hire_date,
+                employment_type: values.employment_type,
+                contract_end_date: fixedTerm ? values.contract_end_date : undefined,
+            });
+
+            reset(defaults);
+            setCreated({
+                id: response.data.id,
+                name: `${values.first_name} ${values.last_name}`,
+                email: values.email,
+                temporaryPassword: response.temporaryPassword,
+            });
         } catch (error) {
-            console.error(error)
-            toast.error("Failed to create employee");
+            const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+            const fieldErrors = data?.detail?.fieldErrors as Record<string, string[]> | undefined;
+
+            // Show the server's field errors next to the matching inputs.
+            let placed = false;
+            for (const [field, messages] of Object.entries(fieldErrors ?? {})) {
+                if (field in defaults && messages?.[0]) {
+                    setError(field as FieldPath<FormValues>, { message: messages[0] });
+                    placed = true;
+                }
+            }
+
+            if (data?.code === "EMPLOYEE_ALREADY_EXISTS" || data?.status === 409) {
+                setError("email", { message: "An employee with this email already exists" });
+                placed = true;
+            }
+
+            toast.error(placed ? "Please fix the highlighted fields" : data?.message || "Couldn't add the employee. Please try again.");
         }
     };
 
 
+    const fieldErrors: Partial<Record<string, string>> = Object.fromEntries(
+        Object.entries(errors).map(([name, error]) => [name, error?.message])
+    );
+    const field = { errors: fieldErrors };
+    const controlProps = (name: keyof FormValues) => ({
+        id: `new-employee-${name}`,
+        className: inputClass,
+        "aria-invalid": errors[name] ? true : undefined,
+        "aria-describedby": errors[name] ? `new-employee-${name}-error` : undefined,
+    });
+
+    const previewName = [firstName, lastName].filter(Boolean).join(" ").trim();
+
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogTrigger asChild>
-            { user?.role !== "manager" && (
-                    <Button className="h-9 gap-2 rounded-md px-3 text-sm text-white">
-                        <UserPlus className="h-4 w-4" />
-                        Add Employee
-                    </Button>
-                )}
+                <Button size="lg" className="px-3.5">
+                    <UserPlus aria-hidden="true" />
+                    Add employee
+                </Button>
             </DialogTrigger>
-            <DialogContent className="w-[95vw] max-w-xl bg-white max-h-[90vh]">
-                <DialogHeader>
-                    <DialogTitle className="text-base">
-                        Add Employee
-                    </DialogTitle>
-                </DialogHeader>
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label>
-                                First Name
-                            </Label>
-                            <Input
-                                name="first_name"
-                                value={form.first_name}
-                                onChange={handleChange}
-                                className="h-10 rounded-lg border border-gray-200 bg-white px-3 shadow-sm focus:border-primary focus:ring-1 focus:ring-secondary/20"
-                                placeholder="Enter first name"
-                                required
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <Label>
-                                Last Name
-                            </Label>
-                            <Input
-                                name="last_name"
-                                value={form.last_name}
-                                onChange={handleChange}
-                                className="h-10 rounded-lg border border-gray-200 bg-white px-3 shadow-sm focus:border-primary focus:ring-1 focus:ring-secondary/20"
-                                placeholder="Enter Last name"
-                                required
-                            />
-                        </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label>
-                                Email
-                            </Label>
-                            <Input
-                                name="email"
-                                type="email"
-                                value={form.email}
-                                onChange={handleChange}
-                                className="h-10 rounded-lg border border-gray-200 bg-white px-3 shadow-sm focus:border-primary focus:ring-1 focus:ring-secondary/20"
-                                placeholder="e.g. john.doe@vaad.com"
-                                required
-                            />
 
-                        </div>
-                        <div className="space-y-2">
-                            <Label>
-                                Phone
-                            </Label>
-                            <Input
-                                name="phone"
-                                value={form.phone}
-                                onChange={handleChange}
-                                className="h-10 rounded-lg border border-gray-200 bg-white px-3 shadow-sm focus:border-primary focus:ring-1 focus:ring-secondary/20"
-                                placeholder="e.g. +234 801 234 5678"
-                                required
-                            />
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label>Date of Hire</Label>
-
-                            <div className="w-full">
-                                <DatePicker
-                                    selected={hireDate}
-                                    onChange={(date: Date | null) => {
-                                        setHireDate(date);
-
-                                        setForm((prev) => ({
-                                            ...prev,
-                                            hire_date: date ? format(date, "yyyy-MM-dd") : "",
-                                        }));
-                                    }}
-                                    dateFormat="dd MMM yyyy"
-                                    showMonthDropdown
-                                    showYearDropdown
-                                    dropdownMode="select"
-                                    placeholderText="Select hire date"
-                                    wrapperClassName="w-full"
-                                    required
-                                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 shadow-sm focus:border-primary focus:ring-1 focus:ring-secondary/20"
-                                />
-                            </div>
-                        </div>
-                        <div className="space-y-2">
-                            <Label>
-                                Job Title
-                            </Label>
-                            <Input
-                                name="job_title"
-                                value={form.job_title}
-                                onChange={handleChange}
-                                className="h-10 rounded-lg border border-gray-200 bg-white px-3 shadow-sm focus:border-primary focus:ring-1 focus:ring-secondary/20"
-                                placeholder="e.g. Software Engineer"
-                                required
-                            />
-                        </div>
-                    </div>
-
-                    <div className="flex justify-end gap-3 pt-4">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setOpen(false)}
-                            className="h-9 gap-2 rounded-md px-3 text-sm text-black"
-                        >
-                            Cancel
-                        </Button>
-                        <Button type="submit" className="h-9 gap-2 rounded-md px-3 text-sm text-white cursor-pointer">
-                            {isPending ? (
-                                <ButtonLoader text="Creating..." />
+            <DialogContent size="lg" className="max-w-2xl">
+                {created ? (
+                    <NewEmployeeCredentials
+                        employee={created}
+                        onAddAnother={() => setCreated(null)}
+                        onDone={() => handleOpenChange(false)}
+                    />
+                ) : (
+                    <>
+                        {/* Live preview of who is being added */}
+                        <div className="flex items-center gap-4 border-b border-slate-200 px-6 py-5 pr-16">
+                            {previewName ? (
+                                <PersonAvatar firstName={firstName} lastName={lastName} size="lg" className="ring-4 ring-slate-100" />
                             ) : (
-                                "Add Employee"
+                                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-4 ring-slate-100">
+                                    <UserPlus className="h-5 w-5" aria-hidden="true" />
+                                </span>
                             )}
-                        </Button>
-                    </div>
-                </form>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">New employee</p>
+                                <DialogTitle className="truncate text-lg font-semibold text-foreground">
+                                    {previewName || "Add employee"}
+                                </DialogTitle>
+                                <DialogDescription className="mt-0.5 truncate text-xs text-slate-500">
+                                    {jobTitle?.trim() ||
+                                        "Create their profile. Department, salary and documents can be added afterwards."}
+                                </DialogDescription>
+                            </div>
+                            <EmploymentTypeBadge type={employmentType} showFullTime className="hidden shrink-0 sm:inline-flex" />
+                        </div>
+
+                        <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
+                            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/40 px-4 py-5 sm:px-6">
+                                {/* Employment type */}
+                                <div className="rounded-xl border border-slate-200 bg-white">
+                                    <div className="border-b border-slate-100 px-5 py-3">
+                                        <h4 id="new-employee-type-label" className="text-[13px] font-semibold text-foreground">
+                                            Employment type
+                                        </h4>
+                                        <p className="mt-0.5 text-xs text-slate-500">
+                                            Contract and intern staff need an end date.
+                                        </p>
+                                    </div>
+                                    <div
+                                        role="radiogroup"
+                                        aria-labelledby="new-employee-type-label"
+                                        className="grid grid-cols-2 gap-2 p-5 sm:grid-cols-4"
+                                    >
+                                        {EMPLOYMENT_TYPE_OPTIONS.map((option) => {
+                                            const Icon = typeIcons[option.value];
+                                            const selected = employmentType === option.value;
+                                            return (
+                                                <label
+                                                    key={option.value}
+                                                    className={cn(
+                                                        "flex cursor-pointer flex-col items-start gap-1 rounded-lg border px-3 py-2.5 transition-colors has-focus-visible:ring-4 has-focus-visible:ring-primary/10",
+                                                        selected
+                                                            ? "border-primary bg-primary/5 ring-1 ring-primary"
+                                                            : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                                                    )}
+                                                >
+                                                    <input
+                                                        type="radio"
+                                                        value={option.value}
+                                                        className="sr-only"
+                                                        {...register("employment_type", {
+                                                            onChange: (event) => {
+                                                                if (!isFixedTerm(event.target.value)) setValue("contract_end_date", "");
+                                                            },
+                                                        })}
+                                                    />
+                                                    <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                                                        <Icon
+                                                            className={cn("h-4 w-4", selected ? "text-primary" : "text-slate-400")}
+                                                            aria-hidden="true"
+                                                        />
+                                                        {option.label}
+                                                    </span>
+                                                    <span className="text-[11px] leading-snug text-slate-500">{option.description}</span>
+                                                </label>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <FieldGroup title="Identity & contact">
+                                    <Field name="first_name" id="new-employee-first_name" label="First name" required {...field}>
+                                        <input {...controlProps("first_name")} autoComplete="off" placeholder="e.g. Amaka" {...register("first_name")} />
+                                    </Field>
+                                    <Field name="last_name" id="new-employee-last_name" label="Last name" required {...field}>
+                                        <input {...controlProps("last_name")} autoComplete="off" placeholder="e.g. Ngozi" {...register("last_name")} />
+                                    </Field>
+                                    <Field
+                                        name="email"
+                                        id="new-employee-email"
+                                        label="Personal email"
+                                        required
+                                        hint="They sign in with this email."
+                                        {...field}
+                                    >
+                                        <input
+                                            {...controlProps("email")}
+                                            type="email"
+                                            autoComplete="off"
+                                            placeholder="name@example.com"
+                                            {...register("email")}
+                                        />
+                                    </Field>
+                                    <Field name="phone" id="new-employee-phone" label="Phone" {...field}>
+                                        <input {...controlProps("phone")} type="tel" placeholder="+234 800 000 0000" {...register("phone")} />
+                                    </Field>
+                                </FieldGroup>
+
+                                <FieldGroup title="Role & dates">
+                                    <Field name="job_title" id="new-employee-job_title" label="Job title" className="sm:col-span-2" {...field}>
+                                        <input {...controlProps("job_title")} placeholder="e.g. Marketing Associate" {...register("job_title")} />
+                                    </Field>
+                                    <Field
+                                        name="hire_date"
+                                        id="new-employee-hire_date"
+                                        label="Start date"
+                                        required
+                                        hint="Probation is set to 6 months from this date."
+                                        {...field}
+                                    >
+                                        <input {...controlProps("hire_date")} type="date" {...register("hire_date")} />
+                                    </Field>
+                                    {fixedTerm ? (
+                                        <Field
+                                            name="contract_end_date"
+                                            id="new-employee-contract_end_date"
+                                            label={termLabel}
+                                            required
+                                            hint="HR and the line manager are reminded before this date."
+                                            {...field}
+                                        >
+                                            <input
+                                                {...controlProps("contract_end_date")}
+                                                type="date"
+                                                min={hireDate || undefined}
+                                                {...register("contract_end_date")}
+                                            />
+                                        </Field>
+                                    ) : (
+                                        <div className="hidden sm:block" aria-hidden="true" />
+                                    )}
+                                </FieldGroup>
+
+                                <p className="flex items-start gap-2 px-1 text-xs leading-relaxed text-slate-500">
+                                    <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                    A temporary password is created for them. You'll see it once, on the next screen.
+                                </p>
+                            </div>
+
+                            <DialogFooter className="items-center sm:justify-between">
+                                <p className="hidden text-xs text-slate-500 sm:block">
+                                    <span className="text-red-600" aria-hidden="true">*</span> Required
+                                </p>
+                                <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => handleOpenChange(false)}
+                                        disabled={isPending}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    <Button type="submit" disabled={isPending}>
+                                        {isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
+                                        {isPending ? "Adding…" : "Add employee"}
+                                    </Button>
+                                </div>
+                            </DialogFooter>
+                        </form>
+                    </>
+                )}
             </DialogContent>
         </Dialog>
-
     );
-
 };
-
 
 export default EmployeeFormModal;

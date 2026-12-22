@@ -46,6 +46,8 @@ export interface Employee {
     employment_type: EmploymentType;
     hire_date: string | null;
     probation_end_date: string | null;
+    /** Last working day for contract and intern staff. */
+    contract_end_date: string | null;
     date_exited: string | null;
     work_email: string | null;
     owns_personal_computer?: boolean;
@@ -144,19 +146,36 @@ export interface CreateEmployeePayload {
   email: string;
   phone?: string;
   job_title?: string;
-  hire_date?: string;
+  hire_date: string;
+  employment_type: EmploymentType;
+  contract_end_date?: string;
+}
+
+export interface ContractEndingItem {
+  id: string;
+  first_name: string;
+  last_name: string;
+  job_title: string | null;
+  avatar_url: string | null;
+  employment_type: EmploymentType;
+  contract_end_date: string;
+  /** Negative when the end date has passed but they are still active. */
+  days_left: number;
 }
 
 export interface CreateEmployeeResponse {
   success: boolean;
   message: string;
   data: Employee;
+  /** One-off password for the new account, returned only by this call. */
+  temporaryPassword?: string;
 }
 
 export interface EmployeeFilters {
   search?: string;
   status?: string;
   department?: string;
+  employment_type?: EmploymentType;
   page?: number;
   limit?: number;
 }
@@ -221,6 +240,7 @@ export interface UpdateEmployeeDTO {
 
   hire_date?: string;
   probation_end_date?: string;
+  contract_end_date?: string;
   date_exited?: string;
 
   owns_personal_computer?: boolean;

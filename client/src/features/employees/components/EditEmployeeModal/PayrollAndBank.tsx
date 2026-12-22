@@ -1,83 +1,39 @@
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import type { UpdateEmployeeDTO } from "../../types/employee.types";
+import { Lock } from "lucide-react";
+import { Field, FieldGroup } from "./FormParts";
+import { a11y, inputClass, type SectionProps } from "./formStyles";
 
-interface PayrollAndBankProps {
-  form: UpdateEmployeeDTO;
-  handleChange: (
-    e: React.ChangeEvent<
-      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-    >
-  ) => void;
-}
+const PayrollAndBank = ({ form, errors, changed, handleChange }: SectionProps) => {
+  const field = { errors, changed };
 
-const PayrollAndBank = ({
-  form,
-  handleChange,
-}: PayrollAndBankProps) => {
   return (
-    <div className="w-full min-w-0">
-      <div className="grid w-full min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
+    <div className="space-y-4">
+      <FieldGroup title="Tax">
+        <Field name="paye_id" label="PAYE ID" hint="Tax identification number used on payslips." className="sm:col-span-2" {...field}>
+          <input id="paye_id" name="paye_id" value={form.paye_id ?? ""} onChange={handleChange}
+            className={`${inputClass} font-mono`} {...a11y("paye_id", errors)} />
+        </Field>
+      </FieldGroup>
 
-        {/* PAYE ID */}
-        <div className="min-w-0 space-y-2">
-          <Label htmlFor="paye_id">PAYE ID</Label>
+      <FieldGroup title="Salary account" description="Where salary is paid each month.">
+        <Field name="bank_name" label="Bank" {...field}>
+          <input id="bank_name" name="bank_name" value={form.bank_name ?? ""} onChange={handleChange}
+            placeholder="e.g. GTBank" className={inputClass} {...a11y("bank_name", errors)} />
+        </Field>
+        <Field name="account_number" label="Account number" {...field}>
+          <input id="account_number" name="account_number" inputMode="numeric" autoComplete="off"
+            value={form.account_number ?? ""} onChange={handleChange} maxLength={20}
+            className={`${inputClass} font-mono tracking-wider`} {...a11y("account_number", errors)} />
+        </Field>
+        <Field name="account_name" label="Account name" hint="Must match the name the bank holds." className="sm:col-span-2" {...field}>
+          <input id="account_name" name="account_name" value={form.account_name ?? ""} onChange={handleChange}
+            className={inputClass} {...a11y("account_name", errors)} />
+        </Field>
+      </FieldGroup>
 
-          <Input
-            id="paye_id"
-            name="paye_id"
-            value={form.paye_id ?? ""}
-            onChange={handleChange}
-            placeholder="Enter PAYE ID"
-            className="w-full rounded-sm border-border text-sm text-secondary placeholder:text-gray-400"
-          />
-        </div>
-
-        {/* Bank Name */}
-        <div className="min-w-0 space-y-2">
-          <Label htmlFor="bank_name">Bank Name</Label>
-
-          <Input
-            id="bank_name"
-            name="bank_name"
-            value={form.bank_name ?? ""}
-            onChange={handleChange}
-            placeholder="Enter bank name"
-            className="w-full rounded-sm border-border text-sm text-secondary placeholder:text-gray-400"
-          />
-        </div>
-
-        {/* Account Name */}
-        <div className="min-w-0 space-y-2">
-          <Label htmlFor="account_name">Account Name</Label>
-
-          <Input
-            id="account_name"
-            name="account_name"
-            value={form.account_name ?? ""}
-            onChange={handleChange}
-            placeholder="Enter account name"
-            className="w-full rounded-sm border-border text-sm text-secondary placeholder:text-gray-400"
-          />
-        </div>
-
-        {/* Account Number */}
-        <div className="min-w-0 space-y-2">
-          <Label htmlFor="account_number">Account Number</Label>
-
-          <Input
-            id="account_number"
-            name="account_number"
-            type="text"
-            inputMode="numeric"
-            value={form.account_number ?? ""}
-            onChange={handleChange}
-            placeholder="Enter account number"
-            className="w-full rounded-sm border-border text-sm text-secondary placeholder:text-gray-400"
-          />
-        </div>
-
-      </div>
+      <p className="flex items-center gap-2 px-1 text-xs text-slate-500">
+        <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        The account number is masked on the profile until someone reveals it.
+      </p>
     </div>
   );
 };
