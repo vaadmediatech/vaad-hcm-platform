@@ -48,6 +48,8 @@ model Employee {
   employment_type                String    @default("full-time") @db.VarChar(50)
   hire_date                      DateTime? @db.Date
   probation_end_date             DateTime? @db.Date
+  /// Last working day for contract and intern staff (required for those types).
+  contract_end_date              DateTime? @db.Date
   work_email                     String?   @db.VarChar(255)
   owns_personal_computer         Boolean   @default(false)
   password_hash                  String    @db.VarChar(255)
@@ -56,6 +58,8 @@ model Employee {
   updated_at                     DateTime  @default(now())
   employee_code                  String?   @unique @db.VarChar(30)
   avatar_url                     String?
+  /// Set whenever the password is changed or reset; null = never changed since the account was created.
+  password_changed_at            DateTime?
   account_name                   String?   @db.VarChar(150)
   account_number                 String?   @db.VarChar(20)
   alternate_phone                String?   @db.VarChar(20)
@@ -92,9 +96,14 @@ model Employee {
   leaveRequests          LeaveRequest[]           @relation("EmployeeLeaveRequests")
   salaries               EmployeeSalary[]
   passwordResetTokens    PasswordResetToken[]
+  authSessions           AuthSession[]
+  notificationPreferences NotificationPreference[]
+  onboarding             OnboardingAssignment?    @relation("EmployeeOnboarding")
   MonthlyPayrollEmployee MonthlyPayrollEmployee[]
   annualEarningPayments  AnnualEarningPayment[]
 
+  @@index([contract_end_date])
+  @@index([employment_type])
   @@map("employees")
 }
 
@@ -124,6 +133,43 @@ model PasswordResetToken {
   @@index([employeeId])
   @@index([expiresAt])
   @@map("password_reset_tokens")
+}
+
+/// One signed-in device. The access token carries its id (sid); revoking the row
+/// signs that device out on its next request.
+model AuthSession {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employeeId    String    @db.Uuid
+  createdAt     DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  /// LOGOUT, SIGNED_OUT_REMOTELY, PASSWORD_CHANGED, PASSWORD_RESET
+  revokedReason String?   @db.VarChar(40)
+  ipAddress     String?   @db.VarChar(64)
+  userAgent     String?   @db.VarChar(512)
+  remember      Boolean   @default(false)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+/// A person's choice for one notification category. No row = the default from
+/// notification.preferences.ts (in-app on, email on); rows are always written in full.
+model NotificationPreference {
+  employeeId String           @db.Uuid
+  type       NotificationType
+  inApp      Boolean          @default(true)
+  email      Boolean          @default(false)
+  updatedAt  DateTime         @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, type])
+  @@map("notification_preferences")
 }
 
 model LeaveType {
@@ -258,6 +304,8 @@ model Notification {
   title      String
   message    String
   type       NotificationType
+  /// In-app path to open when the notification is clicked, e.g. /leave or /employees/:id
+  link       String?
   is_read    Boolean          @default(false)
   created_at DateTime         @default(now())
   read_at    DateTime?
@@ -265,6 +313,7 @@ model Notification {
 
   @@index([user_id, is_read])
   @@index([created_at])
+  @@index([user_id, created_at])
 }
 
 model Organization {
@@ -279,6 +328,8 @@ model Organization {
   city           String?  @db.VarChar(100)
   state          String?  @db.VarChar(100)
   country        String?  @db.VarChar(100)
+  /// Storage key of the company logo (served through a signed URL).
+  logo_url       String?  @db.VarChar(500)
   created_at     DateTime @default(now())
   updated_at     DateTime @updatedAt
 
@@ -344,6 +395,8 @@ enum NotificationType {
   DEPARTMENT
   EMPLOYEE
   SYSTEM
+  ONBOARDING
+  SECURITY
 }
 
 model EmployeeSalary {
@@ -421,15 +474,76 @@ enum EarningFrequency {
 }
 
 model OnboardingMaterial {
-  id          String   @id @default(uuid())
-  title       String
-  description String?
-  documentKey String
-  type        String   @default("DOCUMENT")
-  sortOrder   Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                      String               @id @default(uuid())
+  title                   String
+  description             String?
+  /// Storage key for an uploaded file. Null for links and text pages.
+  documentKey             String?
+  /// External link (Google Doc, Slides, video). Null for files and text pages.
+  url                     String?              @db.VarChar(2000)
+  /// Content of a text page written in the app.
+  body                    String?              @db.Text
+  /// What it is, for display: DOCUMENT, VIDEO, SLIDES, LINK or PAGE.
+  type                    String               @default("DOCUMENT")
+  section                 OnboardingSection    @default(COMPANY)
+  isRequired              Boolean              @default(true)
+  /// The employee must sign it off (read and agree) to complete it.
+  requiresAcknowledgement Boolean              @default(false)
+  estimatedMinutes        Int?
+  sortOrder               Int                  @default(0)
+  isActive                Boolean              @default(true)
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+  progress                OnboardingProgress[]
+
+  @@index([isActive, section, sortOrder])
+}
+
+enum OnboardingSection {
+  COMPANY
+  POLICIES
+  ROLE_TRAINING
+  OTHER
+}
+
+enum OnboardingStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+/// One onboarding run per employee.
+model OnboardingAssignment {
+  id           String               @id @default(uuid())
+  employeeId   String               @unique @db.Uuid
+  startDate    DateTime             @db.Date
+  dueDate      DateTime             @db.Date
+  status       OnboardingStatus     @default(IN_PROGRESS)
+  completedAt  DateTime?
+  assignedById String?              @db.Uuid
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  employee     Employee             @relation("EmployeeOnboarding", fields: [employeeId], references: [id], onDelete: Cascade)
+  progress     OnboardingProgress[]
+
+  @@index([status, dueDate])
+}
+
+/// What an employee has done with one material.
+model OnboardingProgress {
+  id               String               @id @default(uuid())
+  assignmentId     String
+  materialId       String
+  openedAt         DateTime?
+  completedAt      DateTime?
+  acknowledgedAt   DateTime?
+  /// Full name typed as the signature.
+  acknowledgedName String?              @db.VarChar(255)
+  acknowledgedIp   String?              @db.VarChar(64)
+  assignment       OnboardingAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  material         OnboardingMaterial   @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, materialId])
+  @@index([materialId])
 }
 
 enum MonthlyPayrollStatus {
@@ -462,11 +576,11 @@ model MonthlyPayroll {
   totalDeductions Decimal @default(0) @db.Decimal(15, 2)
   totalNetPay     Decimal @default(0) @db.Decimal(15, 2)
 
-  reviewedBy String?   @db.Uuid
-  reviewedAt DateTime?
-  preparedBy  String? @db.Uuid
-  approvedBy  String? @db.Uuid
-  processedBy String? @db.Uuid
+  reviewedBy  String?   @db.Uuid
+  reviewedAt  DateTime?
+  preparedBy  String?   @db.Uuid
+  approvedBy  String?   @db.Uuid
+  processedBy String?   @db.Uuid
 
   preparedAt  DateTime?
   approvedAt  DateTime?
@@ -477,7 +591,7 @@ model MonthlyPayroll {
 
   annualEarningPayments AnnualEarningPayment[]
   employees             MonthlyPayrollEmployee[]
-   skippedEmployees     Json  @default("[]")
+  skippedEmployees      Json                     @default("[]")
 
   @@unique([year, month])
   @@index([status])
