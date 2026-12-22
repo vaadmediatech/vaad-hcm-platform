@@ -76,3 +76,7 @@ credentials*.json
 *.tar
 *.tar.gz
 *.zip
+
+# Google Cloud credentials
+credentials/
+*.json.key
