@@ -1,425 +1,227 @@
-import { useRef, useState } from "react";
-import { Camera, CheckCircle2 } from "lucide-react";
-import { toast } from "sonner";
-
+import ErrorState from "@/components/common/ErrorState";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { roleLabels } from "@/components/layout/sidebar/sidebar.data";
+import { EMPLOYMENT_TYPE_LABELS } from "@/features/employees/constants/employeeProfile";
+import type { Employee } from "@/features/employees/types/employee.types";
 import { useGetMyProfile } from "@/features/my-profile/hooks/useGetMyProfile";
+import ProfileIdentityCard from "@/features/settings/components/settings/ProfileIdentityCard";
+import SettingsPageTitle from "@/features/settings/components/settings/SettingsPageTitle";
+import SettingsRow from "@/features/settings/components/settings/SettingsRow";
+import SettingsSection from "@/features/settings/components/settings/SettingsSection";
+import UnsavedChangesBar from "@/features/settings/components/settings/UnsavedChangesBar";
 import { useUpdateMyProfile } from "@/features/settings/hooks/useUpdateMyProfile";
-import { useUpdateMyProfileAvatar } from "@/features/settings/hooks/useUpdateMyProfileAvatar";
+import type { UpdateMyProfilePayload } from "@/features/settings/types/settings.types";
+import { applyServerErrors } from "@/features/settings/utils/formErrors";
 import { useAuthStore } from "@/store/auth.store";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { format } from "date-fns";
+import { ArrowUpRight, Lock } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+import { useForm } from "react-hook-form";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { z } from "zod";
 
-const ProfileSettings = () => {
-  const { data: profile, isLoading } = useGetMyProfile();
-  const { mutate: updateProfile, isPending } = useUpdateMyProfile();
-  const { mutate: updateAvatar, isPending: isUploadingAvatar } = useUpdateMyProfileAvatar();
+/* Mirrors the server rules (settings.validator.ts). */
+const nameField = (label: string) =>
+  z.string().trim().min(2, `${label} must be at least 2 characters.`).max(50, `${label} must be 50 characters or fewer.`);
 
-  
+const profileSchema = z.object({
+  first_name: nameField("First name"),
+  middle_name: nameField("Middle name").or(z.literal("")),
+  last_name: nameField("Last name"),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(\+234|0)[789][01]\d{8}$/, "Use a Nigerian number, e.g. 08031234567 or +2348031234567.")
+    .or(z.literal("")),
+  email: z.email("Enter a valid email address.").trim(),
+  job_title: z.string().trim().max(100, "Job title must be 100 characters or fewer."),
+});
 
-  const user = useAuthStore((state) => state.user);
-  const canEditJobTitle = user?.role === "admin" || user?.role === "hr";
+type ProfileForm = z.infer<typeof profileSchema>;
+const FIELDS = ["first_name", "middle_name", "last_name", "phone", "email", "job_title"] as const;
 
+const valuesFrom = (profile: Employee): ProfileForm => ({
+  first_name: profile.personal.first_name ?? "",
+  middle_name: profile.personal.middle_name ?? "",
+  last_name: profile.personal.last_name ?? "",
+  phone: profile.personal.phone ?? "",
+  email: profile.personal.email ?? "",
+  job_title: profile.employment.job_title ?? "",
+});
 
-  const [isEditing, setIsEditing] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
+const FieldError = ({ message }: { message?: string }) =>
+  message ? <p className="mt-1.5 text-xs text-destructive">{message}</p> : null;
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+const ManagedByHr = ({ value }: { value: ReactNode }) => (
+  <div className="flex h-10 items-center justify-between gap-3 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
+    <span className="truncate">{value}</span>
+    <span className="flex shrink-0 items-center gap-1 text-xs text-slate-400">
+      <Lock aria-hidden="true" className="h-3 w-3" /> Managed by HR
+    </span>
+  </div>
+);
 
-  const [formData, setFormData] = useState({
-    first_name: "",
-    last_name: "",
-    middle_name: "",
-    email: "",
-    phone: "",
-    job_title: "",
+const ReadOnly = ({ label, value }: { label: string; value: ReactNode }) => (
+  <div className="min-w-0">
+    <dt className="text-xs font-medium text-slate-500">{label}</dt>
+    <dd className="mt-1 truncate text-sm text-slate-900">{value || <span className="text-slate-400">Not set</span>}</dd>
+  </div>
+);
+
+const ProfileDetails = ({ profile }: { profile: Employee }) => {
+  const role = useAuthStore((state) => state.user?.role);
+  const isHrStaff = role === "admin" || role === "hr";
+  const { mutateAsync, isPending } = useUpdateMyProfile();
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    formState: { errors, dirtyFields, isDirty },
+  } = useForm<ProfileForm>({ resolver: zodResolver(profileSchema), defaultValues: valuesFrom(profile) });
+
+  // Fresh server data (e.g. after a save) becomes the new baseline, unless the user is mid-edit.
+  useEffect(() => {
+    if (!isDirty) reset(valuesFrom(profile));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile]);
+
+  const onSave = handleSubmit(async (values) => {
+    const changed = Object.fromEntries(
+      FIELDS.filter((field) => dirtyFields[field]).map((field) => [field, values[field].trim()])
+    ) as UpdateMyProfilePayload;
+
+    if (!isHrStaff) {
+      delete changed.email;
+      delete changed.job_title;
+    }
+    if (Object.keys(changed).length === 0) return reset(values);
+
+    try {
+      await mutateAsync(changed);
+      reset(values);
+      toast.success("Profile saved");
+    } catch (error) {
+      toast.error(applyServerErrors(error, setError, FIELDS, "Couldn't save your profile. Please try again."));
+    }
   });
 
-
-  const handleEdit = () => {
-    if (!profile) return;
-
-    setFormData({
-      first_name: profile.personal.first_name || "",
-      last_name: profile.personal.last_name || "",
-      middle_name: profile.personal.middle_name || "",
-      email: profile.personal.email || "",
-      phone: profile.personal.phone || "",
-      job_title: profile.employment.job_title || "",
-    });
-
-    setIsEditing(true);
-  };
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  const handleAvatarChange = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-
-    const file = event.target.files?.[0];
-
-    if (!file) return;
-
-    setAvatarError(false);
-
-    updateAvatar(file, {
-      onSuccess: () => {
-        toast.success("Profile photo updated successfully");
-      },
-      onError: () => {
-        toast.error("Failed to update profile photo. Please try again.");
-      },
-    });
-
-    event.target.value = "";
-  };
-
-  const handleCancel = () => {
-    setIsEditing(false);
-  };
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
-    updateProfile(formData, {
-      onSuccess: () => {
-        setIsEditing(false);
-        toast.success("Profile updated successfully");
-      },
-      onError: () => {
-        toast.error("Failed to update profile. Please try again.");
-      },
-    });
-  };
-
-  if (isLoading) {
-    return (
-      <section className="rounded-2xl border border-gray-200 bg-white p-6">
-        <p className="text-sm text-gray-500">Loading profile...</p>
-      </section>
-    );
-  }
-
-  if (!profile) {
-    return (
-      <section className="rounded-2xl border border-gray-200 bg-white p-6">
-        <p className="text-sm text-gray-500">
-          Unable to load profile information.
-        </p>
-      </section>
-    );
-  }
-
-  const firstNameInitial = profile.personal.first_name?.trim().charAt(0) || "";
-
-  const lastNameInitial = profile.personal.last_name?.trim().charAt(0) || "";
-
-  const initials = `${firstNameInitial}${lastNameInitial}`.toUpperCase();
-
-  const hasAvatar = Boolean(profile.avatar_url) && !avatarError;
+  const changedCount = FIELDS.filter((field) => dirtyFields[field]).length;
+  const { employment } = profile;
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-6 py-5">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900">
-            Profile Settings
-          </h2>
+    <form onSubmit={onSave} noValidate className="space-y-6">
+      <SettingsSection
+        id="personal-details"
+        title="Personal details"
+        description="How your name and contact details appear to colleagues."
+      >
+        <SettingsRow label="Full name" description="Middle name is optional." htmlFor="first_name">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <Input id="first_name" {...register("first_name")} autoComplete="given-name" placeholder="First" aria-invalid={Boolean(errors.first_name)} className="h-10" />
+              <FieldError message={errors.first_name?.message} />
+            </div>
+            <div>
+              <Input id="middle_name" {...register("middle_name")} autoComplete="additional-name" placeholder="Middle" aria-label="Middle name" aria-invalid={Boolean(errors.middle_name)} className="h-10" />
+              <FieldError message={errors.middle_name?.message} />
+            </div>
+            <div>
+              <Input id="last_name" {...register("last_name")} autoComplete="family-name" placeholder="Last" aria-label="Last name" aria-invalid={Boolean(errors.last_name)} className="h-10" />
+              <FieldError message={errors.last_name?.message} />
+            </div>
+          </div>
+        </SettingsRow>
 
-          <p className="mt-1 text-sm text-gray-500">
-            Manage your personal account information.
-          </p>
+        <SettingsRow label="Phone number" description="So HR and your team can reach you." htmlFor="phone">
+          <Input id="phone" type="tel" {...register("phone")} autoComplete="tel" placeholder="08031234567" aria-invalid={Boolean(errors.phone)} className="h-10" />
+          <FieldError message={errors.phone?.message} />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Sign-in email"
+          description={isHrStaff ? "You use this to sign in and receive emails." : "You use this to sign in. Ask HR to change it."}
+          htmlFor={isHrStaff ? "email" : undefined}
+        >
+          {isHrStaff ? (
+            <>
+              <Input id="email" type="email" {...register("email")} autoComplete="email" aria-invalid={Boolean(errors.email)} className="h-10" />
+              <FieldError message={errors.email?.message} />
+            </>
+          ) : (
+            <ManagedByHr value={profile.personal.email} />
+          )}
+        </SettingsRow>
+
+        <SettingsRow label="Job title" htmlFor={isHrStaff ? "job_title" : undefined}>
+          {isHrStaff ? (
+            <>
+              <Input id="job_title" {...register("job_title")} placeholder="e.g. HR Manager" aria-invalid={Boolean(errors.job_title)} className="h-10" />
+              <FieldError message={errors.job_title?.message} />
+            </>
+          ) : (
+            <ManagedByHr value={employment.job_title || "Not set"} />
+          )}
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection
+        id="work-information"
+        title="Work information"
+        description="Kept up to date by HR from your employee record."
+        action={
+          <Link to="/profile" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+            View full profile <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
+          </Link>
+        }
+        bodyClassName="py-5"
+      >
+        <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+          <ReadOnly label="System role" value={roleLabels[employment.role]} />
+          <ReadOnly label="Employment type" value={EMPLOYMENT_TYPE_LABELS[employment.employment_type] ?? employment.employment_type} />
+          <ReadOnly label="Department" value={employment.departments.map((d) => d.name).join(", ")} />
+          <ReadOnly label="Manager" value={employment.manager?.name} />
+          <ReadOnly label="Start date" value={employment.hire_date ? format(new Date(employment.hire_date), "d MMM yyyy") : null} />
+          <ReadOnly label="Work email" value={employment.work_email} />
+        </dl>
+      </SettingsSection>
+
+      <UnsavedChangesBar
+        visible={isDirty}
+        saving={isPending}
+        summary={changedCount === 1 ? "1 field" : `${changedCount} fields`}
+        onDiscard={() => reset(valuesFrom(profile))}
+        onSave={() => void onSave()}
+      />
+    </form>
+  );
+};
+
+const ProfileSettings = () => {
+  const { data: profile, isPending, isError, refetch } = useGetMyProfile();
+
+  return (
+    <div className="auth-enter">
+      <SettingsPageTitle title="Profile" description="Your photo and personal details. Colleagues see these across the app." />
+
+      {isPending ? (
+        <div className="space-y-6" aria-busy="true" aria-label="Loading your profile">
+          <Skeleton className="h-64 w-full rounded-2xl" />
+          <Skeleton className="h-80 w-full rounded-2xl" />
         </div>
-
-        {!isEditing && (
-          <button
-            type="button"
-            onClick={handleEdit}
-            className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:opacity-90"
-          >
-            Edit Profile
-          </button>
-        )}
-      </div>
-
-      <form onSubmit={handleSubmit}>
-        {/* Profile Identity */}
-        <div className="border-b border-gray-200 bg-gray-50/60 px-6 py-7">
-          <div className="mb-5">
-            <h3 className="text-sm font-semibold text-gray-900">
-              Profile Photo
-            </h3>
-
-            <p className="mt-1 text-sm text-gray-500">
-              Your profile photo and account identity.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-6 rounded-xl border border-gray-200 bg-white p-5 sm:flex-row sm:items-center">
-            {/* Avatar */}
-            <div className="relative shrink-0">
-              <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-2xl font-semibold text-primary ring-4 ring-primary/5">
-                {hasAvatar ? (
-                  <img
-                    src={profile.avatar_url!}
-                    alt={profile.full_name}
-                    className="h-full w-full object-cover"
-                    onError={() => setAvatarError(true)}
-                  />
-                ) : (
-                  <span>{initials}</span>
-                )}
-              </div>
-
-              {isEditing && (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isUploadingAvatar}
-                  aria-label="Change profile photo"
-                  className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-primary text-white shadow-md transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <Camera size={15} />
-                </button>
-              )}
-            </div>
-
-            {/* Identity */}
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-xl font-semibold text-gray-900">
-                  {profile.full_name}
-                </h4>
-
-                <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700">
-                  <CheckCircle2 size={13} />
-                  Active
-                </span>
-              </div>
-
-              <p className="mt-1 text-sm font-medium text-primary">
-                {profile.employment.job_title}
-              </p>
-
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
-                <span>{profile.personal.email}</span>
-
-                <span className="hidden text-gray-300 sm:inline">
-                  •
-                </span>
-
-                <span>
-                  Employee ID: {profile.employee_code || "N/A"}
-                </span>
-              </div>
-
-              {isEditing && (
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploadingAvatar}
-                    className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isUploadingAvatar
-                      ? "Uploading..."
-                      : "Change Photo"}
-                  </button>
-
-                  <span className="text-xs text-gray-400">
-                    JPG, PNG or WEBP · Maximum 10MB
-                  </span>
-                </div>
-              )}
-
-              {/* Hidden file input */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleAvatarChange}
-                className="hidden"
-              />
-            </div>
-          </div>
+      ) : isError || !profile ? (
+        <ErrorState title="Couldn't load your profile" onRetry={() => void refetch()} />
+      ) : (
+        <div className="space-y-6">
+          <ProfileIdentityCard profile={profile} />
+          <ProfileDetails profile={profile} />
         </div>
-
-        {/* Personal Information */}
-        <div className="px-6 py-7">
-          <div className="mb-6">
-            <h3 className="text-sm font-semibold text-gray-900">
-              Personal Information
-            </h3>
-
-            <p className="mt-1 text-sm text-gray-500">
-              Keep your personal and contact details up to date.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
-            {/* First Name */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                First Name
-              </label>
-
-              <input
-                type="text"
-                name="first_name"
-                value={
-                  isEditing
-                    ? formData.first_name
-                    : profile.personal.first_name || ""
-                }
-                onChange={handleChange}
-                disabled={!isEditing}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-500"
-              />
-            </div>
-
-            {/* Last Name */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Last Name
-              </label>
-
-              <input
-                type="text"
-                name="last_name"
-                value={
-                  isEditing
-                    ? formData.last_name
-                    : profile.personal.last_name || ""
-                }
-                onChange={handleChange}
-                disabled={!isEditing}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-500"
-              />
-            </div>
-
-            {/* Middle Name */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Middle Name
-              </label>
-
-              <input
-                type="text"
-                name="middle_name"
-                value={
-                  isEditing
-                    ? formData.middle_name
-                    : profile.personal.middle_name || ""
-                }
-                onChange={handleChange}
-                disabled={!isEditing}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-500"
-              />
-            </div>
-
-            {/* Job Title */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Job Title
-              </label>
-              <input
-                type="text"
-                name="job_title"
-                value={
-                  canEditJobTitle
-                    ? formData.job_title
-                    : profile.employment.job_title || ""
-                }
-                onChange={canEditJobTitle ? handleChange : undefined}
-                disabled={!canEditJobTitle || !isEditing}
-                className={`w-full rounded-lg border px-3.5 py-2.5 text-sm ${canEditJobTitle && isEditing
-                    ? "border-gray-300 bg-white text-gray-900"
-                    : "cursor-not-allowed border-gray-200 bg-gray-50 text-gray-500"
-                  }`}
-              />
-
-              <p className="mt-1.5 text-xs text-gray-400">
-                Job title can only be changed by an administrator.
-              </p>
-            </div>
-
-            {/* Email */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Email Address
-              </label>
-
-              <input
-                type="email"
-                name="email"
-                value={
-                  isEditing
-                    ? formData.email
-                    : profile.personal.email || ""
-                }
-                onChange={handleChange}
-                disabled={!isEditing}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-500"
-              />
-            </div>
-
-            {/* Phone */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Phone Number
-              </label>
-
-              <input
-                type="tel"
-                name="phone"
-                value={
-                  isEditing
-                    ? formData.phone
-                    : profile.personal.phone || ""
-                }
-                onChange={handleChange}
-                disabled={!isEditing}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-500"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Footer Actions */}
-        {isEditing && (
-          <div className="flex items-center justify-between border-t border-gray-200 bg-gray-50/50 px-6 py-4">
-            <p className="hidden text-xs text-gray-400 sm:block">
-              Make sure your information is accurate before saving.
-            </p>
-
-            <div className="ml-auto flex gap-3">
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={isPending || isUploadingAvatar}
-                className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="submit"
-                disabled={isPending || isUploadingAvatar}
-                className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {isPending ? "Saving..." : "Save Changes"}
-              </button>
-            </div>
-          </div>
-        )}
-      </form>
-    </section>
+      )}
+    </div>
   );
 };
 

@@ -1,327 +1,139 @@
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { useChangePassword } from "@/features/auth/hooks/useChangePassword";
-import type { ApiErrorResponse } from "@/features/auth/types/auth.types";
-import { AxiosError } from "axios";
-import { ChevronRight, Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
+import ActiveSessions from "@/features/auth/components/ActiveSessions";
+import ChangePasswordDialog from "@/features/settings/components/settings/ChangePasswordDialog";
+import SettingsPageTitle from "@/features/settings/components/settings/SettingsPageTitle";
+import SettingsRow from "@/features/settings/components/settings/SettingsRow";
+import SettingsSection from "@/features/settings/components/settings/SettingsSection";
+import { useSecurityOverview } from "@/features/settings/hooks/useSettingsData";
+import { cn } from "@/lib/utils";
+import { differenceInDays, format, formatDistanceToNow } from "date-fns";
+import { KeyRound, Laptop, Lock, ShieldCheck, Smartphone, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+/** After this long without a change, suggest a new password. */
+const STALE_PASSWORD_DAYS = 180;
+
+const StatCard = ({
+  icon: Icon,
+  label,
+  value,
+  hint,
+  tone = "neutral",
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: ReactNode;
+  hint: ReactNode;
+  tone?: "good" | "warn" | "neutral";
+}) => (
+  <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <div className="flex items-center gap-2">
+      <span
+        className={cn(
+          "flex h-8 w-8 items-center justify-center rounded-lg",
+          tone === "good" && "bg-emerald-50 text-emerald-600",
+          tone === "warn" && "bg-amber-50 text-amber-600",
+          tone === "neutral" && "bg-slate-100 text-slate-500"
+        )}
+      >
+        <Icon aria-hidden="true" className="h-4 w-4" />
+      </span>
+      <p className="text-xs font-medium text-slate-500">{label}</p>
+    </div>
+    <p className="mt-3 text-lg font-semibold text-slate-900">{value}</p>
+    <p className="mt-0.5 text-xs text-slate-500">{hint}</p>
+  </div>
+);
 
 const SecuritySettings = () => {
+  const [changeOpen, setChangeOpen] = useState(false);
+  const { data: overview, isPending } = useSecurityOverview();
 
-  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
-  const [passwordData, setPasswordData] = useState({
-    current_password: "",
-    new_password: "",
-    confirm_password: "",
-  });
-
-  const { mutate: changePassword, isPending: isChangingPassword } = useChangePassword();
-
-  const handleChangePassword = () => {
-    changePassword(passwordData, {
-      onSuccess: () => {
-        toast.success("Password changed successfully");
-
-        setPasswordData({
-          current_password: "",
-          new_password: "",
-          confirm_password: "",
-        });
-
-        setIsChangePasswordOpen(false);
-      },
-      onError: (error: AxiosError<ApiErrorResponse>) => {
-        const response = error.response?.data;
-
-        const confirmPasswordError = (
-          response?.detail as {
-            confirm_password?: {
-              _errors?: string[];
-            };
-          } | undefined
-        )?.confirm_password?._errors?.[0];
-
-        toast.error(
-          confirmPasswordError ||
-          response?.message ||
-          "Failed to change password"
-        );
-      },
-    });
-  };
+  const changedAt = overview?.passwordChangedAt ? new Date(overview.passwordChangedAt) : null;
+  const passwordAge = changedAt
+    ? differenceInDays(new Date(), changedAt)
+    : overview
+      ? differenceInDays(new Date(), new Date(overview.accountCreatedAt))
+      : 0;
+  const stale = passwordAge >= STALE_PASSWORD_DAYS;
 
   return (
-    <>
-      <div className="space-y-6">
-        <section className="rounded-xl border border-gray-200 bg-white">
-          <div className="border-b border-gray-200 px-6 py-5">
-            <h2 className="text-lg font-semibold text-gray-900">
-              Security
-            </h2>
+    <div className="auth-enter space-y-6">
+      <SettingsPageTitle title="Security" description="Keep your account safe: your password and the devices signed in to it." />
 
-            <p className="mt-1 text-sm text-gray-500">
-              Manage your password and account security.
+      {/* At a glance */}
+      {isPending || !overview ? (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Skeleton className="h-32 rounded-2xl" />
+          <Skeleton className="h-32 rounded-2xl" />
+          <Skeleton className="h-32 rounded-2xl" />
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <StatCard
+            icon={KeyRound}
+            label="Password"
+            tone={stale ? "warn" : "good"}
+            value={changedAt ? `Changed ${formatDistanceToNow(changedAt, { addSuffix: true })}` : "Never changed"}
+            hint={
+              stale
+                ? "It's been a while. Consider choosing a new one."
+                : changedAt
+                  ? format(changedAt, "d MMM yyyy")
+                  : "Still the password you were given."
+            }
+          />
+          <StatCard
+            icon={overview.activeSessions > 1 ? Smartphone : Laptop}
+            label="Signed-in devices"
+            tone="neutral"
+            value={overview.activeSessions === 1 ? "1 device" : `${overview.activeSessions} devices`}
+            hint="Review them below."
+          />
+          <StatCard
+            icon={ShieldCheck}
+            label="Two-step verification"
+            tone="neutral"
+            value="Not available yet"
+            hint="Coming in a future update."
+          />
+        </div>
+      )}
+
+      <SettingsSection id="sign-in" title="Signing in" description="How you get into your account.">
+        <SettingsRow label="Sign-in email" description="Ask HR if this needs to change.">
+          <div className="flex h-10 items-center gap-2 text-sm text-slate-800">
+            <Lock aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
+            {overview?.signInEmail ?? <Skeleton className="h-4 w-48" />}
+          </div>
+        </SettingsRow>
+
+        <SettingsRow
+          label="Password"
+          description="Use 8 or more characters with a letter and a number. Changing it signs out your other devices."
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-slate-500">
+              {changedAt ? `Last changed ${format(changedAt, "d MMM yyyy")}` : "Not changed since your account was created"}
             </p>
+            <Button type="button" variant={stale ? "default" : "outline"} onClick={() => setChangeOpen(true)}>
+              <KeyRound aria-hidden="true" /> Change password
+            </Button>
           </div>
+        </SettingsRow>
 
-          <div className="divide-y divide-gray-100">
-            <button
-              type="button"
-              onClick={() => setIsChangePasswordOpen(true)}
-              className="flex w-full items-center justify-between px-6 py-5 text-left hover:bg-gray-50 cursor-pointer"
-            >
-              <div className="flex items-center gap-4">
-                <div className="rounded-lg bg-gray-100 p-2.5">
-                  <LockKeyhole size={18} />
-                </div>
-
-                <div>
-                  <p className="text-sm font-medium text-gray-900">
-                    Change Password
-                  </p>
-
-                  <p className="mt-1 text-sm text-gray-500">
-                    Update your account password.
-                  </p>
-                </div>
-              </div>
-
-              <ChevronRight size={18} className="text-gray-400" />
-            </button>
-            <div className="flex items-center justify-between gap-6 px-6 py-5">
-              <div className="flex items-center gap-4">
-                <div className="rounded-lg bg-gray-100 p-2.5">
-                  <ShieldCheck size={18} />
-                </div>
-
-                <div>
-                  <p className="text-sm font-medium text-gray-900">
-                    Two-Factor Authentication
-                  </p>
-
-                  <p className="mt-1 text-sm text-gray-500">
-                    Add an extra layer of security to your account.
-                  </p>
-                </div>
-              </div>
-
-              <button className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                Enable
-              </button>
-            </div>
+        <SettingsRow label="Two-step verification" description="A code from your phone as well as your password.">
+          <div className="flex h-10 items-center">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">Coming soon</span>
           </div>
+        </SettingsRow>
+      </SettingsSection>
 
-        </section>
+      <ActiveSessions />
 
-        <section className="rounded-xl border border-gray-200 bg-white">
-          <div className="px-6 py-5">
-            <h3 className="text-sm font-semibold text-gray-900">
-              Active Sessions
-            </h3>
-
-            <p className="mt-1 text-sm text-gray-500">
-              Manage devices currently signed into your account.
-            </p>
-
-            <div className="mt-5 flex items-center justify-between rounded-lg border border-gray-200 p-4">
-              <div>
-                <p className="text-sm font-medium text-gray-900">
-                  Chrome • Windows
-                </p>
-
-                <p className="mt-1 text-xs text-gray-500">
-                  Current session
-                </p>
-              </div>
-
-              <span className="text-xs font-medium text-green-600">
-                Active
-              </span>
-            </div>
-          </div>
-        </section>
-      </div>
-
-
-      <Dialog
-        open={isChangePasswordOpen}
-        onOpenChange={setIsChangePasswordOpen}
-      >
-        <DialogContent className="max-w-md rounded-xl p-0 bg-white">
-          <DialogHeader className="border-b border-gray-100 px-6 py-5">
-            <div className="flex items-start gap-4">
-              <div className="rounded-lg bg-primary/10 p-2.5">
-                <LockKeyhole
-                  size={20}
-                  className="text-primary"
-                />
-              </div>
-
-              <div>
-                <DialogTitle className="text-base font-semibold text-gray-900">
-                  Change Password
-                </DialogTitle>
-
-                <DialogDescription className="mt-1 text-sm text-gray-500">
-                  Update your password to keep your account secure.
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleChangePassword()
-            }}
-
-            className="space-y-5 px-6 py-6"
-          >
-            {/* Current Password */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Current Password
-              </label>
-
-              <div className="relative">
-                <Input
-                  type={showCurrentPassword ? "text" : "password"}
-                  value={passwordData.current_password}
-                  onChange={(e) =>
-                    setPasswordData((prev) => ({
-                      ...prev,
-                      current_password: e.target.value,
-                    }))
-                  }
-                  placeholder="Enter your current password"
-                  className="h-11 pr-11"
-                />
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShowCurrentPassword((prev) => !prev)
-                  }
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
-                >
-                  {showCurrentPassword ? (
-                    <EyeOff size={18} />
-                  ) : (
-                    <Eye size={18} />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* New Password */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                New Password
-              </label>
-
-              <div className="relative">
-                <Input
-                  type={showNewPassword ? "text" : "password"}
-                  value={passwordData.new_password}
-                  onChange={(e) =>
-                    setPasswordData((prev) => ({
-                      ...prev,
-                      new_password: e.target.value,
-                    }))
-                  }
-                  placeholder="Enter your new password"
-                  className="h-11 pr-11"
-                />
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShowNewPassword((prev) => !prev)
-                  }
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
-                >
-                  {showNewPassword ? (
-                    <EyeOff size={18} />
-                  ) : (
-                    <Eye size={18} />
-                  )}
-                </button>
-              </div>
-
-              <p className="mt-1.5 text-xs text-gray-400">
-                Password must be at least 8 characters.
-              </p>
-            </div>
-
-            {/* Confirm Password */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700">
-                Confirm New Password
-              </label>
-
-              <div className="relative">
-                <Input
-                  type={showConfirmPassword ? "text" : "password"}
-                  value={passwordData.confirm_password}
-                  onChange={(e) =>
-                    setPasswordData((prev) => ({
-                      ...prev,
-                      confirm_password: e.target.value,
-                    }))
-                  }
-                  placeholder="Confirm your new password"
-                  className="h-11 pr-11"
-                />
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShowConfirmPassword((prev) => !prev)
-                  }
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
-                >
-                  {showConfirmPassword ? (
-                    <EyeOff size={18} />
-                  ) : (
-                    <Eye size={18} />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="flex justify-end gap-3 border-t border-gray-100 pt-5">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsChangePasswordOpen(false)}
-                className="h-10 px-5"
-              >
-                Cancel
-              </Button>
-
-              <Button
-                disabled={isChangingPassword}
-                type="submit"
-                className="h-10 bg-primary px-5 hover:bg-primary-hover text-white"
-              >
-                {
-                  isChangingPassword ? "Changing Password...." :
-                    "Change Password"
-                }
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
-
+      <ChangePasswordDialog open={changeOpen} onOpenChange={setChangeOpen} />
+    </div>
   );
 };
 

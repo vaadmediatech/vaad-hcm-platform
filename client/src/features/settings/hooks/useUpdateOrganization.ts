@@ -12,6 +12,8 @@ export const useUpdateOrganization = () => {
       queryClient.invalidateQueries({
         queryKey: ["organization-settings"],
       });
+      // The company name in the sidebar and on the sign-in page.
+      queryClient.invalidateQueries({ queryKey: ["branding"] });
     },
   });
 };

@@ -14,12 +14,7 @@ export const useUpdateMyProfileAvatar = () => {
     onSuccess: (response) => {
       const updatedProfile = response.data;
 
-      // Immediately update the profile displayed by ProfileSettings
-      queryClient.setQueryData(
-        ["my-profile", user?.id],
-        updatedProfile
-      );
-
+      // Not setQueryData: the response is a partial profile, and the cache holds the full one.
       // Keep the authenticated user state in sync
       if (user) {
         setUser({

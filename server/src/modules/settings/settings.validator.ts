@@ -1,45 +1,30 @@
+import { NotificationType } from "@prisma/client";
 import { z } from "zod";
 
+const name = (label: string) =>
+  z
+    .string()
+    .trim()
+    .min(2, `${label} must be at least 2 characters`)
+    .max(50, `${label} must not exceed 50 characters`);
+
 export const updateMyProfileValidator = z.object({
-  first_name: z
-    .string()
-    .trim()
-    .min(2, "First name must be at least 2 characters")
-    .max(50, "First name must not exceed 50 characters")
-    .optional()
-    .or(z.literal("")),
+  first_name: name("First name").optional(),
+  last_name: name("Last name").optional(),
+  // Middle name is optional: an empty string clears it.
+  middle_name: name("Middle name").optional().or(z.literal("")),
 
-  last_name: z
-    .string()
-    .trim()
-    .min(2, "Last name must be at least 2 characters")
-    .max(50, "Last name must not exceed 50 characters")
-    .optional()
-    .or(z.literal("")),
-
-  middle_name: z
-    .string()
-    .trim()
-    .min(2, "Middle name must be at least 2 characters")
-    .max(50, "Middle name must not exceed 50 characters")
-    .optional()
-    .or(z.literal("")),
-
+  // Sign-in email and job title: admin/HR only (checked in the service).
   email: z
-    .string()
-    .trim()
     .email("Please provide a valid email address")
+    .trim()
     .max(100, "Email must not exceed 100 characters")
-    .optional()
-    .or(z.literal("")),
+    .optional(),
 
   phone: z
     .string()
     .trim()
-    .regex(
-      /^(\+234|0)[789][01]\d{8}$/,
-      "Please provide a valid Nigerian phone number"
-    )
+    .regex(/^(\+234|0)[789][01]\d{8}$/, "Please provide a valid Nigerian phone number")
     .optional()
     .or(z.literal("")),
 
@@ -48,10 +33,12 @@ export const updateMyProfileValidator = z.object({
     .trim()
     .min(2, "Job title must be at least 2 characters")
     .max(100, "Job title must not exceed 100 characters")
-    .optional()
-    .or(z.literal("")),
+    .optional(),
 });
 
+/* Optional text that may be cleared with "". */
+const clearable = (max: number, label: string) =>
+  z.string().trim().max(max, `${label} must not exceed ${max} characters`).optional();
 
 export const updateOrganizationValidator = z.object({
   name: z
@@ -61,63 +48,44 @@ export const updateOrganizationValidator = z.object({
     .max(255, "Company name must not exceed 255 characters")
     .optional(),
 
-  industry: z
-    .string()
-    .trim()
-    .max(100, "Industry must not exceed 100 characters")
-    .optional(),
+  industry: clearable(100, "Industry"),
 
   email: z
-    .string()
-    .trim()
     .email("Please provide a valid company email")
+    .trim()
     .max(255, "Email must not exceed 255 characters")
-    .optional(),
+    .optional()
+    .or(z.literal("")),
 
-  company_size: z
-    .string()
-    .trim()
-    .max(50, "Company size must not exceed 50 characters")
-    .optional(),
+  company_size: clearable(50, "Company size"),
 
-  phone: z
-    .string()
-    .trim()
-    .max(20, "Phone number must not exceed 20 characters")
-    .optional(),
+  phone: clearable(20, "Phone number"),
 
+  // "vaadmedia.com" is accepted and saved as "https://vaadmedia.com".
   website: z
     .string()
     .trim()
-    .url("Please provide a valid website URL")
     .max(255, "Website must not exceed 255 characters")
+    .transform((value) => (value && !/^https?:\/\//i.test(value) ? `https://${value}` : value))
+    .pipe(z.url("Please provide a valid website address").or(z.literal("")))
     .optional(),
 
-  street_address: z
-    .string()
-    .trim()
-    .max(255, "Street address must not exceed 255 characters")
-    .optional(),
-
-  city: z
-    .string()
-    .trim()
-    .max(100, "City must not exceed 100 characters")
-    .optional(),
-
-  state: z
-    .string()
-    .trim()
-    .max(100, "State must not exceed 100 characters")
-    .optional(),
-
-  country: z
-    .string()
-    .trim()
-    .max(100, "Country must not exceed 100 characters")
-    .optional(),
+  street_address: clearable(255, "Street address"),
+  city: clearable(100, "City"),
+  state: clearable(100, "State"),
+  country: clearable(100, "Country"),
 });
 
-export type UpdateOrganizationInput = z.infer<
-  typeof updateOrganizationValidator
->;
+export const updateNotificationPreferencesValidator = z.object({
+  preferences: z
+    .array(
+      z.object({
+        type: z.enum(NotificationType),
+        inApp: z.boolean(),
+        email: z.boolean(),
+      })
+    )
+    .max(20),
+});
+
+export type UpdateOrganizationInput = z.infer<typeof updateOrganizationValidator>;

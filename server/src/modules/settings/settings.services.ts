@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import prisma from "../../config/prisma.ts";
-import { deleteFromStorage, getPresignedUrl, uploadFileToS3 } from "../../config/storage.ts";
+import { deleteFromStorage, downloadFromStorage, getAvatarUrl, uploadFileToS3 } from "../../config/storage.ts";
 import { AppError } from "../../errors/appError.ts";
 import { User } from "../employees/employee.service.ts";
 import { UpdateMyProfileInput } from "./settings.types.ts";
@@ -26,6 +26,23 @@ export const UpdateMyProfile = async (
             "Employee profile not found",
             404,
             "EMPLOYEE_PROFILE_NOT_FOUND"
+        );
+    }
+
+    // The sign-in email and job title are HR records: only admin/HR may change their own.
+    const isHrStaff = user.role === "admin" || user.role === "hr";
+    if (!isHrStaff && data.email !== undefined && data.email !== employee.email) {
+        throw new AppError(
+            "Your sign-in email is managed by HR. Ask HR to change it.",
+            403,
+            "EMAIL_CHANGE_NOT_ALLOWED"
+        );
+    }
+    if (!isHrStaff && data.job_title !== undefined) {
+        throw new AppError(
+            "Your job title is managed by HR.",
+            403,
+            "JOB_TITLE_CHANGE_NOT_ALLOWED"
         );
     }
 
@@ -62,7 +79,7 @@ export const UpdateMyProfile = async (
             }),
 
             ...(data.middle_name !== undefined && {
-                middle_name: data.middle_name,
+                middle_name: data.middle_name || null,
             }),
 
             ...(data.last_name !== undefined && {
@@ -74,7 +91,7 @@ export const UpdateMyProfile = async (
             }),
 
             ...(data.phone !== undefined && {
-                phone: data.phone,
+                phone: data.phone || null,
             }),
 
             ...(data.job_title !== undefined && {
@@ -97,7 +114,7 @@ export const UpdateMyProfile = async (
         id: updatedEmployee.id,
         employee_code: updatedEmployee.employee_code,
         full_name: `${updatedEmployee.first_name} ${updatedEmployee.last_name}`,
-        avatar_url: updatedEmployee.avatar_url,
+        avatar_url: await getAvatarUrl(updatedEmployee.avatar_url),
         personal: {
             first_name: updatedEmployee.first_name,
             last_name: updatedEmployee.last_name,
@@ -124,7 +141,7 @@ export const getOrganization = async () => {
         );
     }
 
-    return organization;
+    return withSignedLogo(organization);
 };
 
 
@@ -140,6 +157,11 @@ export const updateOrganizationSettings = async (
             "ORGANIZATION_NOT_FOUND"
         );
     }
+
+    // An empty field clears the value.
+    data = Object.fromEntries(
+        Object.entries(data).map(([key, value]) => [key, value === "" ? null : value])
+    ) as UpdateOrganizationInput;
 
     const updatedOrganization = await prisma.organization.update({
         where: {
@@ -189,7 +211,7 @@ export const updateOrganizationSettings = async (
         },
     });
 
-    return updatedOrganization;
+    return withSignedLogo(updatedOrganization);
 };
 
 
@@ -289,9 +311,7 @@ export const UpdateMyProfileAvatar = async (
             }
         }
 
-        const avatarUrl = updatedEmployee.avatar_url
-            ? await getPresignedUrl(updatedEmployee.avatar_url)
-            : null;
+        const avatarUrl = await getAvatarUrl(updatedEmployee.avatar_url);
 
         return {
             id: updatedEmployee.id,
@@ -324,5 +344,127 @@ export const UpdateMyProfileAvatar = async (
         }
 
         throw error;
+    }
+};
+
+
+// ---------------------------------------------------------------------------
+// Company logo
+// ---------------------------------------------------------------------------
+
+type OrganizationRecord = NonNullable<Awaited<ReturnType<typeof prisma.organization.findFirst>>>;
+
+/** Swap the stored logo key for a short-lived signed URL (null if storage is unavailable). */
+const withSignedLogo = async (organization: OrganizationRecord) => ({
+    ...organization,
+    logo_url: await getAvatarUrl(organization.logo_url),
+});
+
+const LOGO_TYPES: Record<string, { ext: string; matches: (b: Buffer) => boolean }> = {
+    "image/png": {
+        ext: "png",
+        matches: (b) => b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    },
+    "image/jpeg": {
+        ext: "jpg",
+        matches: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+    },
+    "image/webp": {
+        ext: "webp",
+        matches: (b) => b.length > 12 && b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP",
+    },
+};
+
+/**
+ * Replace the company logo. Only PNG, JPG and WEBP are accepted, checked against the
+ * file's actual bytes (not just the type the browser claims). SVG is refused because
+ * it can carry scripts. The previous logo is deleted after the new one is saved.
+ */
+export const uploadOrganizationLogo = async (file: Express.Multer.File | undefined) => {
+    if (!file) {
+        throw new AppError("Choose an image to upload", 400, "LOGO_REQUIRED");
+    }
+
+    const type = LOGO_TYPES[file.mimetype];
+    if (!type || !type.matches(file.buffer)) {
+        throw new AppError("The logo must be a PNG, JPG or WEBP image", 400, "INVALID_LOGO_TYPE");
+    }
+
+    const organization = await prisma.organization.findFirst();
+    if (!organization) {
+        throw new AppError("Organization not found", 404, "ORGANIZATION_NOT_FOUND");
+    }
+
+    const key = `organization/logo/${randomUUID()}.${type.ext}`;
+    await uploadFileToS3(key, file.buffer, file.mimetype);
+
+    let updated: OrganizationRecord;
+    try {
+        updated = await prisma.organization.update({
+            where: { id: organization.id },
+            data: { logo_url: key },
+        });
+    } catch (error) {
+        await deleteFromStorage(key).catch(() => undefined);
+        throw error;
+    }
+
+    if (organization.logo_url) {
+        await deleteFromStorage(organization.logo_url).catch((error) =>
+            console.warn("Could not delete the previous logo:", error)
+        );
+    }
+
+    return withSignedLogo(updated);
+};
+
+/** Remove the company logo; the app falls back to the built-in mark. */
+export const removeOrganizationLogo = async () => {
+    const organization = await prisma.organization.findFirst();
+    if (!organization) {
+        throw new AppError("Organization not found", 404, "ORGANIZATION_NOT_FOUND");
+    }
+
+    const updated = await prisma.organization.update({
+        where: { id: organization.id },
+        data: { logo_url: null },
+    });
+
+    if (organization.logo_url) {
+        await deleteFromStorage(organization.logo_url).catch((error) =>
+            console.warn("Could not delete the logo file:", error)
+        );
+    }
+
+    return withSignedLogo(updated);
+};
+
+/**
+ * Public branding for the login page and app shell: the company name and logo only.
+ * Never fails the page: with no organization row it returns nulls.
+ */
+export const getBranding = async () => {
+    const organization = await prisma.organization.findFirst({
+        select: { name: true, logo_url: true },
+    });
+
+    return {
+        name: organization?.name ?? null,
+        logo_url: await getAvatarUrl(organization?.logo_url),
+    };
+};
+
+/** Logo bytes for PDFs, or null if there is none or it can't be read. */
+export const getOrganizationLogoForPdf = async (): Promise<Buffer | null> => {
+    const organization = await prisma.organization.findFirst({ select: { logo_url: true } });
+    const key = organization?.logo_url;
+    // PDFKit only embeds PNG and JPEG.
+    if (!key || !/\.(png|jpe?g)$/i.test(key)) return null;
+
+    try {
+        return await downloadFromStorage(key);
+    } catch (error) {
+        console.warn("Could not load the company logo for a PDF:", error);
+        return null;
     }
 };

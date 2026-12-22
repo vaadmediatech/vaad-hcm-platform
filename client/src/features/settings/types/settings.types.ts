@@ -4,6 +4,8 @@ export interface UpdateMyProfilePayload {
   middle_name?: string;
   email?: string;
   phone?: string;
+  /** Admin/HR only (the server refuses it for others). */
+  job_title?: string;
 }
 
 export interface UpdatedProfile {
@@ -42,6 +44,8 @@ export interface Organization {
   city: string | null;
   state: string | null;
   country: string | null;
+  /** Signed URL of the company logo, or null. */
+  logo_url: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -69,4 +73,37 @@ export interface UpdateOrganizationResponse {
   success: boolean;
   message: string;
   data: Organization;
+}
+
+export interface Branding {
+  name: string | null;
+  logo_url: string | null;
+}
+
+export interface NotificationPreference {
+  type: import("@/features/notifications/types/notifications.types").NotificationType;
+  inApp: boolean;
+  email: boolean;
+  /** Security notices: always on, can't be changed. */
+  locked: boolean;
+}
+
+export interface SecurityOverview {
+  passwordChangedAt: string | null;
+  accountCreatedAt: string;
+  signInEmail: string;
+  activeSessions: number;
+}
+
+export interface IntegrationStatus {
+  email: {
+    configured: boolean;
+    host: string | null;
+    provider: string | null;
+    fromName: string | null;
+    fromAddress: string | null;
+  };
+  storage: { configured: boolean; provider: string | null; bucket: string | null };
+  scheduledJobs: { enabled: boolean };
+  appUrl: string;
 }

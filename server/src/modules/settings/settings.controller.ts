@@ -1,28 +1,18 @@
 import { Request, Response } from "express";
-import { updateMyProfileValidator, updateOrganizationValidator } from "./settings.validator.ts";
+import { updateMyProfileValidator, updateNotificationPreferencesValidator, updateOrganizationValidator } from "./settings.validator.ts";
+import { getIntegrationStatus, getMySecurityOverview, removeMyAvatar, sendTestEmail } from "./settings.account.ts";
+import { getMyNotificationPreferences, updateMyNotificationPreferences } from "../notifications/notification.preferences.ts";
 import { AppError } from "../../errors/appError.ts";
 import { User } from "../employees/employee.service.ts";
-import { getOrganization, UpdateMyProfile, UpdateMyProfileAvatar, updateOrganizationSettings, } from "./settings.services.ts";
+import { getBranding, getOrganization, removeOrganizationLogo, UpdateMyProfile, UpdateMyProfileAvatar, updateOrganizationSettings, uploadOrganizationLogo } from "./settings.services.ts";
 
 
 export const UpdateMyProfileController = async (req: Request, res: Response) => {
 
-    const result = updateMyProfileValidator.safeParse(req.body);
+    // A ZodError becomes a 400 with per-field messages (middlewares/errorHandler.ts).
+    const data = updateMyProfileValidator.parse(req.body);
 
-    if (!result.success) {
-        throw new AppError(
-            result.error.issues[0]?.message || "Invalid profile data",
-            400,
-            "VALIDATION_ERROR"
-        );
-    }
-
-    const user = req.user as User;
-
-    const updatedProfile = await UpdateMyProfile(
-        user,
-        result.data
-    );
+    const updatedProfile = await UpdateMyProfile(req.user as User, data);
 
     return res.status(200).json({
         success: true,
@@ -52,19 +42,7 @@ export const updateOrganizationController = async (
     req: Request,
     res: Response,
 ) => {
-    const validation = updateOrganizationValidator.safeParse(req.body);
-
-    if (!validation.success) {
-        return res.status(400).json({
-            success: false,
-            message: "Validation failed",
-            errors: validation.error.flatten().fieldErrors,
-        });
-    }
-
-    const organization = await updateOrganizationSettings(
-        validation.data
-    );
+    const organization = await updateOrganizationSettings(updateOrganizationValidator.parse(req.body));
 
     return res.status(200).json({
         success: true,
@@ -80,9 +58,6 @@ export const UpdateMyProfileAvatarController = async (
     res: Response
 ) => {
 
-    console.log("BODY:", req.body);
-    console.log("FILE:", req.file);
-
     const user = req.user as User;
 
     const updatedProfile = await UpdateMyProfileAvatar(
@@ -97,3 +72,61 @@ export const UpdateMyProfileAvatarController = async (
     });
 };
 
+
+export const getBrandingController = async (_req: Request, res: Response) => {
+    const branding = await getBranding();
+    // Signed logo URLs last 15 minutes; let browsers reuse the response briefly.
+    res.set("Cache-Control", "public, max-age=300");
+    return res.status(200).json({ success: true, data: branding });
+};
+
+export const uploadOrganizationLogoController = async (req: Request, res: Response) => {
+    const organization = await uploadOrganizationLogo(req.file);
+    return res.status(200).json({
+        success: true,
+        message: "Company logo updated",
+        data: organization,
+    });
+};
+
+export const removeOrganizationLogoController = async (_req: Request, res: Response) => {
+    const organization = await removeOrganizationLogo();
+    return res.status(200).json({
+        success: true,
+        message: "Company logo removed",
+        data: organization,
+    });
+};
+
+
+/* ---------- Account: photo, notifications, security; workspace: integrations ---------- */
+
+export const removeMyAvatarController = async (req: Request, res: Response) => {
+    await removeMyAvatar(req.user!.id);
+    return res.status(200).json({ success: true, message: "Profile photo removed", data: { avatar_url: null } });
+};
+
+export const getMyNotificationPreferencesController = async (req: Request, res: Response) => {
+    const data = await getMyNotificationPreferences(req.user!.id);
+    return res.status(200).json({ success: true, data });
+};
+
+export const updateMyNotificationPreferencesController = async (req: Request, res: Response) => {
+    const { preferences } = updateNotificationPreferencesValidator.parse(req.body);
+    const data = await updateMyNotificationPreferences(req.user!.id, preferences);
+    return res.status(200).json({ success: true, message: "Notification settings saved", data });
+};
+
+export const getMySecurityOverviewController = async (req: Request, res: Response) => {
+    const data = await getMySecurityOverview(req.user!.id);
+    return res.status(200).json({ success: true, data });
+};
+
+export const getIntegrationStatusController = async (_req: Request, res: Response) => {
+    return res.status(200).json({ success: true, data: getIntegrationStatus() });
+};
+
+export const sendTestEmailController = async (req: Request, res: Response) => {
+    const data = await sendTestEmail(req.user!.id);
+    return res.status(200).json({ success: true, message: `Test email sent to ${data.sentTo}`, data });
+};
