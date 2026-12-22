@@ -1,3 +1,4 @@
+import PersonAvatar from "@/components/common/PersonAvatar";
 import ErrorState from "@/components/common/ErrorState";
 import GlobalListSkeleton from "@/features/dashboard/components/GlobalListSkeleton";
 import { useRecentLeaveRequests } from "@/features/leaves/hooks/useRecentLeaves";
@@ -92,26 +93,17 @@ const RecentLeavesRequest = () => {
                     {requests.map((request) => {
                         const employeeName = `${request.employee.first_name} ${request.employee.last_name}`;
 
-                        const initials = `${request.employee.first_name[0] ?? ""}${request.employee.last_name[0] ?? ""
-                            }`.toUpperCase();
-
                         return (
                             <div
                                 key={request.id}
                                 className="flex items-center gap-3 px-5 py-4 transition hover:bg-gray-50"
                             >
                                 {/* Avatar */}
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#1078A9]/10 text-xs font-semibold text-[#1078A9]">
-                                    {request.employee.avatar_url ? (
-                                        <img
-                                            src={request.employee.avatar_url}
-                                            alt={employeeName}
-                                            className="h-full w-full object-cover"
-                                        />
-                                    ) : (
-                                        initials
-                                    )}
-                                </div>
+                                <PersonAvatar
+                                  firstName={request.employee.first_name}
+                                  lastName={request.employee.last_name}
+                                  avatarUrl={request.employee.avatar_url}
+                                />
 
                                 {/* Employee + Leave */}
                                 <div className="min-w-0 flex-1">

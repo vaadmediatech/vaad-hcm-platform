@@ -1,3 +1,4 @@
+import PersonAvatar from "@/components/common/PersonAvatar";
 import type { LeaveBalanceEmployee } from "@/features/leaves/types/leave.types";
 import RequestLeaveDialog from "./RequestLeaveDialog";
 
@@ -11,25 +12,19 @@ const MyLeaveHeader = ({
   employee,
   year,
 }: MyLeaveHeaderProps) => {
-  const initials = `${employee.first_name.charAt(0)}${employee.last_name.charAt(0)}`;
-
   return (
     <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         {/* Employee Information */}
         <div className="flex items-center gap-4">
           {/* Avatar */}
-          {employee.avatar_url ? (
-            <img
-              src={employee.avatar_url}
-              alt={`${employee.first_name} ${employee.last_name}`}
-              className="h-12 w-12 rounded-full object-cover ring-4 ring-[#1078A9]/10"
-            />
-          ) : (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1078A9]/10 text-sm font-semibold text-[#1078A9] ring-4 ring-[#1078A9]/5">
-              {initials}
-            </div>
-          )}
+          <PersonAvatar
+            firstName={employee.first_name}
+            lastName={employee.last_name}
+            avatarUrl={employee.avatar_url}
+            size="lg"
+            className="ring-4 ring-[#1078A9]/10"
+          />
 
           {/* Details */}
           <div className="min-w-0">

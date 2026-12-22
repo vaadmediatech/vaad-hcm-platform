@@ -6,6 +6,7 @@ import { useApproveOrRejectLeaveRequest } from "@/features/leaves/hooks/useAppro
 import ButtonLoader from "@/components/common/ButtonLoader";
 import { useState } from "react";
 import RejectLeaveDialog from "./RejectLeaveDialog";
+import { useAuthStore } from "@/store/auth.store";
 
 
 interface LeaveRequestDetailsProps {
@@ -17,6 +18,11 @@ interface LeaveRequestDetailsProps {
 const LeaveRequestDetails = ({ requestId, open, onClose }: LeaveRequestDetailsProps) => {
     const { data, isLoading, isError } = useGetLeaveRequestById(requestId ?? "");
     const request = data?.data;
+
+    // Only admins may review their own request; HR and managers need someone else.
+    const viewer = useAuthStore((state) => state.user);
+    const isOwnRequest = !!request && request.employee?.id === viewer?.id;
+    const canReview = !isOwnRequest || viewer?.role === "admin";
 
     const employeeName = request?.employee
         ? `${request.employee.first_name} ${request.employee.last_name}`
@@ -54,7 +60,8 @@ const LeaveRequestDetails = ({ requestId, open, onClose }: LeaveRequestDetailsPr
     };
 
     const approverName = request?.approver
-        ? `${request.approver.first_name} ${request.approver.last_name}`
+        ? `${request.approver.first_name} ${request.approver.last_name}` +
+          (request.approver.id === request.employee?.id ? " (self-reviewed)" : "")
         : "HR / Manager";
 
     const { mutate: approveOrReject, isPending } = useApproveOrRejectLeaveRequest();
@@ -214,9 +221,7 @@ const LeaveRequestDetails = ({ requestId, open, onClose }: LeaveRequestDetailsPr
                                             </p>
 
                                             <p className="mt-1 text-sm font-medium text-gray-900">
-                                                {request.approver
-                                                    ? `${request.approver.first_name} ${request.approver.last_name}`
-                                                    : "Pending"}
+                                                {request.approver ? approverName : "Pending"}
                                             </p>
                                         </div>
                                     </div>
@@ -364,8 +369,19 @@ const LeaveRequestDetails = ({ requestId, open, onClose }: LeaveRequestDetailsPr
                     </div>
 
                     {/* Footer */}
-                    {request?.status === "pending" && (
+                    {request?.status === "pending" && !canReview && (
+                        <div className="shrink-0 border-t border-border bg-slate-50 px-6 py-4 text-sm text-slate-600">
+                            This is your own request. Your manager reviews it or, if you have none, another
+                            admin or HR.
+                        </div>
+                    )}
+                    {request?.status === "pending" && canReview && (
                         <div className="shrink-0 border-t border-border bg-white px-6 py-4">
+                            {isOwnRequest && (
+                                <p className="mb-3 text-xs text-slate-500">
+                                    This is your own request. If you review it, the other admins and HR are notified.
+                                </p>
+                            )}
                             <div className="flex gap-3">
                                 <button
                                     type="button"

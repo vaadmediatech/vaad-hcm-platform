@@ -5,6 +5,7 @@ import {
 } from "@/components/ui/avatar";
 import { useApproveOrRejectLeaveRequest } from "@/features/leaves/hooks/useApproveOrRejectLeaveRequest";
 import type { LeaveRequest } from "@/features/leaves/types/leave.types";
+import { useAuthStore } from "@/store/auth.store";
 import { Check, MoreHorizontal, X } from "lucide-react";
 
 
@@ -19,6 +20,12 @@ const LeaveRequestTableRow = ({
 }: LeaveRequestTableRowProps) => {
 
   const employee = request.employee;
+
+  // Only admins may review their own request; HR and managers need their manager,
+  // or another admin or HR, to do it.
+  const viewer = useAuthStore((state) => state.user);
+  const isOwnRequest = request.employee?.id === viewer?.id;
+  const canReview = !isOwnRequest || viewer?.role === "admin";
 
   const employeeName = request?.employee
     ? `${request.employee.first_name} ${request.employee.last_name}`
@@ -135,7 +142,14 @@ const LeaveRequestTableRow = ({
       {/* Actions */}
       {/* Actions */}
       <td className="px-3 py-3 text-center">
-        {request.status === "pending" ? (
+        {request.status === "pending" && !canReview ? (
+          <span
+            title="Your own request is reviewed by your manager, or by another admin or HR"
+            className="text-xs text-slate-500"
+          >
+            Awaiting review
+          </span>
+        ) : request.status === "pending" ? (
           <div className="flex justify-center gap-2">
             <button
               type="button"

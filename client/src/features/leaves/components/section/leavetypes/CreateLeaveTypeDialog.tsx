@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -85,29 +86,21 @@ const CreateLeaveTypeDialog = () => {
                 </Button>
             </DialogTrigger>
 
-            <DialogContent className="max-w-105 gap-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-0 text-slate-900 opacity-100 shadow-2xl [&>button]:right-4 [&>button]:top-4">
+            <DialogContent size="md">
 
                 {/* Header */}
-                <DialogHeader className="border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 text-left">
-                    <div className="flex items-center gap-2">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-100 text-[#1078A9]">
-                            <Settings2 size={16} />
-                        </div>
-
-                        <div className="space-y-0.5">
-                            <DialogTitle className="text-sm font-semibold text-slate-900">
+                <DialogHeader icon={<Settings2 size={16} />}>
+<DialogTitle>
                                 Create Leave Type
                             </DialogTitle>
 
-                            <DialogDescription className="text-xs text-slate-500">
+                            <DialogDescription>
                                 Configure a new employee leave policy.
                             </DialogDescription>
-                        </div>
-                    </div>
-                </DialogHeader>
+</DialogHeader>
 
                 {/* Form */}
-                <div className="space-y-4 px-5 py-4">
+                <DialogBody className="space-y-4">
 
                     {/* Basic Information */}
                     <section className="space-y-2.5">
@@ -239,10 +232,10 @@ const CreateLeaveTypeDialog = () => {
                             )}
                         </div>
                     </section>
-                </div>
+                </DialogBody>
 
                 {/* Footer */}
-                <DialogFooter className="flex-row justify-end gap-2 border-t border-slate-100 bg-slate-50/50 px-8 py-6">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"

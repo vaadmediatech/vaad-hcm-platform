@@ -1,13 +1,16 @@
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import ButtonLoader from "@/components/common/ButtonLoader";
+import { CalendarX2, Loader2 } from "lucide-react";
 
 interface RejectLeaveDialogProps {
   open: boolean;
@@ -27,55 +30,42 @@ const RejectLeaveDialog = ({
   onReject,
 }: RejectLeaveDialogProps) => {
   return (
-    <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="bg-white sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Reject Leave Request</DialogTitle>
-
+    <Dialog open={open} onOpenChange={(value) => !value && !isPending && onClose()}>
+      <DialogContent size="md">
+        <DialogHeader icon={<CalendarX2 />} tone="danger">
+          <DialogTitle>Decline leave request</DialogTitle>
           <DialogDescription>
-            Please provide a reason for rejecting this leave request.
+            The employee is notified with the reason you give here.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-2 py-2">
-          <label
-            htmlFor="rejection-reason"
-            className="text-sm font-medium text-gray-900"
-          >
-            Rejection reason
-          </label>
-
+        <DialogBody className="space-y-2">
+          <Label htmlFor="rejection-reason">
+            Reason <span className="text-red-600">*</span>
+          </Label>
           <Textarea
             id="rejection-reason"
             value={rejectionReason}
             onChange={(e) => onReasonChange(e.target.value)}
-            placeholder="Enter reason for rejection..."
+            placeholder="e.g. Overlaps with the quarter-end close. Could you move it a week later?"
             rows={4}
+            autoFocus
           />
-        </div>
+        </DialogBody>
 
         <DialogFooter>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-            className="rounded-md border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
+          <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
             Cancel
-          </button>
-
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="danger"
             onClick={onReject}
             disabled={isPending || !rejectionReason.trim()}
-            className="cursor-pointer rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isPending ? (
-              <ButtonLoader text="Rejecting..." />
-            ) : (
-              "Reject Request"
-            )}
-          </button>
+            {isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
+            {isPending ? "Declining…" : "Decline request"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

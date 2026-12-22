@@ -3,8 +3,9 @@ import prisma from "../../config/prisma.ts";
 import { AppError } from "../../errors/appError.ts";
 import { calculateWorkingDays } from "../../utils/date.utils.ts";
 import { User } from "../employees/employee.service.ts";
-import { getPresignedUrl } from "../../config/storage.ts";
+import { getAvatarUrl } from "../../config/storage.ts";
 import { assertCanAccessEmployee } from "../../utils/access.ts";
+import { createNotification, createNotifications, getHrRecipientIds, notifySafely } from "../notifications/notification.service.ts";
 import { DateTime } from "luxon";
 import { CreateLeaveTypes, DeleteLeaveType, GetLeaveRequestsInput, LeaveBalanceFilters, SubmitLeaveRequestType, UpdateLeaveTypes } from "./leave.types.ts";
 
@@ -417,9 +418,7 @@ export const getMyLeaveBalance = async (userId: string) => {
 
     const employeeWithAvatar = {
         ...employee,
-        avatar_url: employee.avatar_url
-            ? await getPresignedUrl(employee.avatar_url)
-            : null,
+        avatar_url: await getAvatarUrl(employee.avatar_url),
     };
 
     const formattedBalances = balances.map((balance) => {
@@ -712,9 +711,7 @@ export const getAllLeaveBalances = async ({
         paginatedEmployees.map(async (item) => ({
             employee: {
                 ...item.employee,
-                avatar_url: item.employee.avatar_url
-                    ? await getPresignedUrl(item.employee.avatar_url)
-                    : null,
+                avatar_url: await getAvatarUrl(item.employee.avatar_url),
             },
             total_used: item.total_used,
             active_types_used: item.leave_types_used.length,
@@ -955,9 +952,7 @@ export const getLeaveRequests = async ({
                 first_name: request.employee.first_name,
                 last_name: request.employee.last_name,
                 email: request.employee.email,
-                avatar_url: request.employee.avatar_url
-                    ? await getPresignedUrl(request.employee.avatar_url)
-                    : null,
+                avatar_url: await getAvatarUrl(request.employee.avatar_url),
             },
 
             leaveType: {
@@ -1060,9 +1055,7 @@ export const getLeaveRequestById = async (
     await assertCanAccessEmployee(user, leaveRequest.employee_id);
 
     // Generate presigned avatar URL
-    const avatarUrl = leaveRequest.employee.avatar_url
-        ? await getPresignedUrl(leaveRequest.employee.avatar_url)
-        : null;
+    const avatarUrl = await getAvatarUrl(leaveRequest.employee.avatar_url);
 
     return {
         ...leaveRequest,
@@ -1110,11 +1103,51 @@ export const seedLeaveBalance = async (tx: Prisma.TransactionClient, employeeId:
 };
 
 
+/* ---------- Leave notifications (sent after the change has committed) ---------- */
+
+const formatLeaveDate = (date: Date) =>
+    date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+const formatLeaveRange = (start: Date, end: Date) => {
+    const from = formatLeaveDate(start);
+    const to = formatLeaveDate(end);
+    return from === to ? from : `${from} – ${to}`;
+};
+
+const dayCount = (days: unknown) => {
+    const n = Number(days);
+    return `${n} ${n === 1 ? "day" : "days"}`;
+};
+
+/** Who reviews this employee's leave: their manager, or admin/HR when they have none. */
+const getLeaveReviewerIds = async (employeeId: string, managerId: string | null) =>
+    managerId ? [managerId] : getHrRecipientIds(employeeId);
+
+/** Where an employee manages their own leave (/my-leave is the employee-role page). */
+const ownLeaveLink = (role: string) => (role === "employee" ? "/my-leave" : "/leave");
+
+const notifyLeaveSubmitted = async (request: { id: string; employee_id: string; start_date: Date; end_date: Date; total_days: unknown; leaveType: { name: string } }) => {
+    const employee = await prisma.employee.findUnique({
+        where: { id: request.employee_id },
+        select: { first_name: true, last_name: true, manager_id: true },
+    });
+    if (!employee) return;
+
+    const reviewers = await getLeaveReviewerIds(request.employee_id, employee.manager_id);
+
+    await createNotifications(reviewers, {
+        type: "LEAVE",
+        title: "New leave request",
+        message: `${employee.first_name} ${employee.last_name} requested ${dayCount(request.total_days)} of ${request.leaveType.name} (${formatLeaveRange(request.start_date, request.end_date)}).`,
+        link: "/leave",
+    });
+};
+
 export const submitLeaveRequests = async (
     employeeId: string,
     data: SubmitLeaveRequestType
 ) => {
-    return prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx) => {
 
         const totalDays = calculateWorkingDays({
             startDate: data.start_date,
@@ -1262,6 +1295,10 @@ export const submitLeaveRequests = async (
 
         return request;
     });
+
+    await notifySafely(() => notifyLeaveSubmitted(created));
+
+    return created;
 };
 
 export const consumeLeaveDay = async (leaveRequestId: string) => {
@@ -1634,8 +1671,9 @@ export const approveOrRejectRequest = async (
         );
     }
 
-    // Nobody may approve or reject their own leave request
-    if (leaveRequest.employee_id === managerId) {
+    // Only admins may review their own leave request; HR and managers need someone else.
+    const isSelfReview = leaveRequest.employee_id === managerId;
+    if (isSelfReview && role !== "admin") {
         throw new AppError(
             "You cannot review your own leave request",
             403,
@@ -1656,7 +1694,7 @@ export const approveOrRejectRequest = async (
 
     const year = leaveRequest.start_date.getFullYear();
 
-    return await prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
         if (action === "APPROVE") {
             return await tx.leaveRequest.update({
                 where: {
@@ -1711,12 +1749,48 @@ export const approveOrRejectRequest = async (
             });
         }
     });
+
+    // A self-review leaves no second pair of eyes, so let the other admins and HR know.
+    if (isSelfReview) {
+        await notifySafely(async () => {
+            const others = await getHrRecipientIds(leaveRequest.employee_id);
+            const name = `${leaveRequest.employee.first_name} ${leaveRequest.employee.last_name}`;
+            const range = formatLeaveRange(leaveRequest.start_date, leaveRequest.end_date);
+            return createNotifications(others, {
+                type: "LEAVE",
+                title: action === "APPROVE" ? "Leave self-approved" : "Leave self-declined",
+                message: action === "APPROVE"
+                    ? `${name} approved their own ${leaveRequest.leaveType.name} for ${range} (${dayCount(leaveRequest.total_days)}).`
+                    : `${name} declined their own ${leaveRequest.leaveType.name} request for ${range}.`,
+                link: "/leave",
+            });
+        });
+        return updated;
+    }
+
+    // Tell the employee the outcome.
+    await notifySafely(() => {
+        const range = formatLeaveRange(leaveRequest.start_date, leaveRequest.end_date);
+        const approved = action === "APPROVE";
+
+        return createNotification({
+            userId: leaveRequest.employee_id,
+            type: "LEAVE",
+            title: approved ? "Leave approved" : "Leave request declined",
+            message: approved
+                ? `Your ${leaveRequest.leaveType.name} request for ${range} (${dayCount(leaveRequest.total_days)}) was approved.`
+                : `Your ${leaveRequest.leaveType.name} request for ${range} was declined. Reason: ${rejectionReason}`,
+            link: ownLeaveLink(leaveRequest.employee.role),
+        });
+    });
+
+    return updated;
 };
 export const cancelRequest = async (requestId: string, employeeId: string) => {
 
     const request = await prisma.leaveRequest.findUnique({
         where: { id: requestId },
-        include: { employee: true }
+        include: { employee: true, leaveType: { select: { name: true } } }
     })
 
     if (!request) {
@@ -1745,7 +1819,7 @@ export const cancelRequest = async (requestId: string, employeeId: string) => {
 
     const balanceyear = request.start_date.getFullYear()
 
-    return await prisma.$transaction(async (tx) => {
+    const cancelled = await prisma.$transaction(async (tx) => {
 
         await tx.leaveBalance.update({
             where: {
@@ -1776,6 +1850,19 @@ export const cancelRequest = async (requestId: string, employeeId: string) => {
         return cancelledRequest
 
     })
+
+    // Let the reviewer know the request no longer needs action.
+    await notifySafely(async () => {
+        const reviewers = await getLeaveReviewerIds(request.employee_id, request.employee.manager_id);
+        await createNotifications(reviewers, {
+            type: "LEAVE",
+            title: "Leave request cancelled",
+            message: `${request.employee.first_name} ${request.employee.last_name} cancelled their ${request.leaveType.name} request for ${formatLeaveRange(request.start_date, request.end_date)}.`,
+            link: "/leave",
+        });
+    });
+
+    return cancelled;
 }
 
 
@@ -2019,9 +2106,7 @@ export const getCurrentlyOnLeave = async (user: User) => {
             total_days: Number(leave.total_days),
             employee: {
                 ...leave.employee,
-                avatar_url: leave.employee.avatar_url
-                    ? await getPresignedUrl(leave.employee.avatar_url)
-                    : null,
+                avatar_url: await getAvatarUrl(leave.employee.avatar_url),
             },
         }))
     );
@@ -2092,9 +2177,7 @@ export const getRecentLeaveRequest = async (user: User) => {
             total_days: Number(request.total_days),
             employee: {
                 ...request.employee,
-                avatar_url: request.employee.avatar_url
-                    ? await getPresignedUrl(request.employee.avatar_url)
-                    : null,
+                avatar_url: await getAvatarUrl(request.employee.avatar_url),
             },
         }))
     );

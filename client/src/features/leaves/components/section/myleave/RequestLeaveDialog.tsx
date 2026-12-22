@@ -4,6 +4,7 @@ import { CalendarPlus, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -121,19 +122,19 @@ const RequestLeaveDialog = () => {
                 </Button>
             </DialogTrigger>
 
-            <DialogContent className="bg-white sm:max-w-125">
-                <DialogHeader className="border-b border-gray-100 pb-3">
-                    <DialogTitle className="text-base font-semibold text-gray-900">
-                        Request Leave
+            <DialogContent size="md">
+                <DialogHeader icon={<CalendarPlus />}>
+                    <DialogTitle>
+                        Request leave
                     </DialogTitle>
 
-                    <DialogDescription className="text-xs text-gray-500">
+                    <DialogDescription>
                         Submit a leave request for approval.
                     </DialogDescription>
                 </DialogHeader>
 
-                <form onSubmit={handleSubmit}>
-                    <div className="space-y-4 py-2">
+                <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+                    <DialogBody className="space-y-4">
 
                         {/* Leave Type */}
                         <div className="space-y-1.5">
@@ -280,21 +281,20 @@ const RequestLeaveDialog = () => {
                                 </p>
                             </div>
                         )}
-                    </div>
+                    </DialogBody>
 
-                    <DialogFooter className="mt-3 border-t border-gray-100 pt-3">
+                    <DialogFooter>
                         <Button
                             type="button"
                             variant="outline"
-                            className="h-8 px-3 text-sm"
-                            onClick={() => setOpen(false)}
+                                                        onClick={() => setOpen(false)}
                         >
                             Cancel
                         </Button>
 
                         <Button
                             type="submit"
-                            className="h-8 bg-[#1078A9] px-4 text-sm text-white hover:bg-[#0d668f]"
+                            disabled={isPending}
                         >
                             {isPending ? (
                                 <ButtonLoader text="Submitting Request..." />
