@@ -1,4 +1,5 @@
-import logo from "@/assets/vaad_icon.jpeg";
+import BrandMark from "@/components/common/BrandMark";
+import { useBranding } from "@/features/settings/hooks/useBranding";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/store/ui.store";
 import { PanelLeftClose, PanelLeftOpen, XIcon } from "lucide-react";
@@ -19,6 +20,7 @@ const iconButton =
  */
 const SideBarHeader = ({ collapsed, onClose }: SidebarHeaderProps) => {
   const toggleCollapsed = useUIStore((state) => state.toggleSidebarCollapsed);
+  const { data: branding } = useBranding();
 
   return (
     <div
@@ -30,7 +32,7 @@ const SideBarHeader = ({ collapsed, onClose }: SidebarHeaderProps) => {
       {/* Logo; in the desktop rail it doubles as the expand button */}
       {collapsed ? (
         <>
-          <img src={logo} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover lg:hidden" />
+          <BrandMark className="lg:hidden" />
           <button
             type="button"
             onClick={toggleCollapsed}
@@ -39,23 +41,19 @@ const SideBarHeader = ({ collapsed, onClose }: SidebarHeaderProps) => {
             title="Expand sidebar"
             className="group relative hidden h-9 w-9 shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:block"
           >
-            <img
-              src={logo}
-              alt=""
-              className="h-9 w-9 rounded-lg object-cover transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0"
-            />
+            <BrandMark className="transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0" />
             <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-white/10 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
               <PanelLeftOpen aria-hidden="true" className="h-4.5 w-4.5" />
             </span>
           </button>
         </>
       ) : (
-        <img src={logo} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+        <BrandMark />
       )}
 
       <div className={cn("min-w-0 flex-1", collapsed && "lg:hidden")}>
         <p className="truncate text-sm font-semibold leading-tight text-white">VAAD HCM</p>
-        <p className="truncate text-xs leading-tight text-slate-400">VAAD Media Ltd</p>
+        <p className="truncate text-xs leading-tight text-slate-400">{branding?.name || "VAAD Media Ltd"}</p>
       </div>
 
       {/* Desktop: collapse to icon rail */}

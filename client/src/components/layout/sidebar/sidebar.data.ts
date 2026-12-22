@@ -102,6 +102,7 @@ export const sidebarNavigation: Record<Role, NavSection[]> = {
       items: [
         { title: "Team Members", icon: Users, href: "/employees" },
         { title: "Team Leave", icon: CalendarDays, href: "/leave" },
+        { title: "Onboarding", icon: GraduationCap, href: "/onboarding" },
       ],
     },
     {
@@ -123,6 +124,7 @@ export const sidebarNavigation: Record<Role, NavSection[]> = {
       items: [
         { title: "My Leave", icon: CalendarDays, href: "/my-leave" },
         { title: "My Documents", icon: FolderOpen, href: "/my-documents" },
+        { title: "My Onboarding", icon: GraduationCap, href: "/onboarding" },
       ],
     },
     {
