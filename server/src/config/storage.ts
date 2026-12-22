@@ -1,16 +1,41 @@
-
+import path from "path";
 import { Storage } from "@google-cloud/storage";
 import { AppError } from "../errors/appError.ts";
 
-const storage = new Storage();
+/*
+ * Google Cloud Storage. Configuration (server/.env):
+ *   STORAGE_PROVIDER=gcs
+ *   GOOGLE_CLOUD_STORAGE_BUCKET (or STORAGE_BUCKET)  bucket name
+ *   GOOGLE_CLOUD_PROJECT_ID                         optional
+ *   GOOGLE_APPLICATION_CREDENTIALS                  optional key file; without it the
+ *                                                   default credentials of the machine
+ *                                                   (e.g. a Cloud Run service account) are used
+ */
+// The Google bucket wins: STORAGE_BUCKET may still hold the old AWS bucket name.
+const bucketName = () => process.env.GOOGLE_CLOUD_STORAGE_BUCKET || process.env.STORAGE_BUCKET;
+
+/** True when uploads can work (cloud storage is configured). */
+export const isStorageConfigured = () => process.env.STORAGE_PROVIDER === "gcs" && !!bucketName();
+
+// Created on first use, after .env has been loaded.
+let storage: Storage | null = null;
+
+const getStorage = () => {
+  if (!storage) {
+    // Google's default credential lookup reads this variable; make a relative path absolute.
+    const keyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    if (keyFile) process.env.GOOGLE_APPLICATION_CREDENTIALS = path.resolve(process.cwd(), keyFile);
+    storage = new Storage(
+      process.env.GOOGLE_CLOUD_PROJECT_ID ? { projectId: process.env.GOOGLE_CLOUD_PROJECT_ID } : {}
+    );
+  }
+  return storage;
+};
 
 function getBucket() {
-  const bucketName = process.env.STORAGE_BUCKET;
+  const name = bucketName();
 
-  if (
-    process.env.STORAGE_PROVIDER !== "gcs" ||
-    !bucketName
-  ) {
+  if (!isStorageConfigured() || !name) {
     throw new AppError(
       "File storage is unavailable or not configured",
       503,
@@ -18,7 +43,7 @@ function getBucket() {
     );
   }
 
-  return storage.bucket(bucketName);
+  return getStorage().bucket(name);
 }
 
 // Upload file
@@ -64,6 +89,37 @@ export async function getPresignedUrl(
   return url;
 }
 
+let warnedStorageUnavailable = false;
+
+/**
+ * Pictures (profile photos, company logo) are shown all over the app and kept in the
+ * browser, so their links last a working day instead of 15 minutes.
+ */
+const AVATAR_URL_SECONDS = 12 * 60 * 60;
+
+// Signed URL for a profile picture. Avatars are decorative, so if storage is
+// unavailable or signing fails we return null instead of failing the whole
+// response (e.g. an entire employee list because one row has a photo).
+export async function getAvatarUrl(
+  key: string | null | undefined
+): Promise<string | null> {
+  if (!key) return null;
+
+  try {
+    return await getPresignedUrl(key, AVATAR_URL_SECONDS);
+  } catch (error) {
+    if (error instanceof AppError && error.status === 503) {
+      if (!warnedStorageUnavailable) {
+        warnedStorageUnavailable = true;
+        console.warn("File storage is not configured; avatar URLs will be null.");
+      }
+    } else {
+      console.warn(`Could not sign avatar URL for "${key}":`, error);
+    }
+    return null;
+  }
+}
+
 // Delete file
 export async function deleteFromStorage(
   key: string
@@ -91,3 +147,9 @@ export const signPayslipDownload = async (
 
   return url;
 };
+
+// Read a stored file into memory (used to embed the company logo in PDFs).
+export async function downloadFromStorage(key: string): Promise<Buffer> {
+  const [contents] = await getBucket().file(key).download();
+  return contents;
+}
