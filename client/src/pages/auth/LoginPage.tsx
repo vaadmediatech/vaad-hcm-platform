@@ -1,13 +1,10 @@
-import AuthBranding from "@/components/auth/AuthBranding";
-import AuthCard from "@/components/auth/AuthCard";
+import AuthLayout from "@/components/auth/AuthLayout";
+import LoginForm from "@/components/form/LoginForm";
 
-const LoginPage = () => {
-  return (
-    <main className="min-h-screen grid lg:grid-cols-2">
-      <AuthBranding />
-      <AuthCard />
-    </main>
-  );
-};
+const LoginPage = () => (
+  <AuthLayout>
+    <LoginForm />
+  </AuthLayout>
+);
 
 export default LoginPage;

@@ -1,55 +1,29 @@
-const AuthBranding = () => {
-  return (
-    <section className="relative hidden min-h-screen overflow-hidden lg:flex">
-      <img
-        src="https://cdn.prod.website-files.com/684a77fcc9386d728b27a8b6/68c2727606984962c154cc9b_Corpoladder%20content%20image%281%29%20%283%29.jpg"
-        alt="Professionals collaborating"
-        className="absolute inset-0 h-full w-full object-cover"
-      />
+import teamPhoto from "@/assets/auth-team.jpg";
 
-      <div className="absolute inset-0 bg-linear-to-br from-[#1078A9]/85 to-[#121417]/75" />
+/*
+ * Left side of the sign-in screens (large screens only): the team photo, full bleed,
+ * with one big headline. Nothing else, on purpose.
+ * Photo: Unsplash (free to use under the Unsplash License), stored in src/assets.
+ */
+const AuthBranding = () => (
+  <section className="relative hidden h-screen overflow-hidden bg-[#071a29] lg:sticky lg:top-0 lg:block">
+    <img
+      src={teamPhoto}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      className="absolute inset-0 h-full w-full object-cover object-[62%_center]"
+    />
+    {/* Darker at the bottom-left so the headline reads clearly */}
+    <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#03101a]/90 via-[#03101a]/30 to-transparent" />
+    <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-[#03101a]/50 to-transparent" />
 
-      <div className="relative z-10 flex min-h-screen w-full flex-col justify-between p-12">
-        {/* Accent */}
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-white" />
-          <span className="text-sm font-medium tracking-wide text-white/80">
-            VAAD 
-          </span>
-        </div>
-
-        {/* Main */}
-        <div className="max-w-md">
-          <div className="mb-6 inline-flex rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm text-white/80 backdrop-blur-sm">
-            Human Capital Management Platform
-          </div>
-
-          <h1 className="text-5xl font-semibold leading-tight tracking-tight text-white">
-            Our People
-          </h1>
-
-          <p className="mt-4 text-xl text-white/75">
-             Our most important assest
-          </p>
-
-          {/* Mini stat card */}
-          <div className="mt-8 w-fit rounded-xl border border-white/15 bg-white/10 px-5 py-4 backdrop-blur-md">
-            <p className="text-xs uppercase tracking-wider text-white/50">
-              Built for modern teams
-            </p>
-            <p className="mt-1 text-xl font-semibold text-white">
-              People. Performance. Progress.
-            </p>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <p className="text-sm text-white/50">
-          © {new Date().getFullYear()} VAAD
-        </p>
-      </div>
-    </section>
-  );
-};
+    <div className="relative z-10 flex h-full items-end p-10 xl:p-14">
+      <h1 className="max-w-2xl text-5xl leading-[1.02] font-semibold tracking-tight text-white xl:text-7xl [@media(max-height:620px)]:text-[2.75rem]">
+        Our people are our <span className="text-sky-300">greatest asset.</span>
+      </h1>
+    </div>
+  </section>
+);
 
 export default AuthBranding;
