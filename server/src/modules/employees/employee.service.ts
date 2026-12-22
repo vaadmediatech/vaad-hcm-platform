@@ -1,11 +1,13 @@
 import prisma from "../../config/prisma.ts"
 import bcrypt from 'bcrypt'
+import { randomInt } from "node:crypto";
+import { notifyMembershipChanged } from "../department/department.notifications.ts";
 import { AppError } from "../../errors/appError.ts";
 import validator from 'validator'
 import { ActivityAction, Prisma } from "@prisma/client";
-import { UpdateEmployeeDTO } from "./employee.validator.ts";
+import { FIXED_TERM_TYPES, type EmploymentType, UpdateEmployeeDTO } from "./employee.validator.ts";
 import { seedLeaveBalance } from "../leave/leave.service.ts";
-import { getPresignedUrl } from "../../config/storage.ts";
+import { getAvatarUrl } from "../../config/storage.ts";
 import { createNotification } from "../notifications/notification.service.ts";
 
 
@@ -24,14 +26,57 @@ export type CreateEmployeeType = {
     first_name: string;
     last_name: string;
     email: string;
-    role?: "employee" | "admin" | "hr" | "manager";
     phone?: string;
     job_title?: string;
     hire_date?: Date;
     manager_id?: string;
     department_id?: string;
-    employment_type?: "full-time" | "part-time" | "contract" | "intern";
+    employment_type?: EmploymentType;
+    contract_end_date?: Date;
 };
+
+const PASSWORD_SETS = [
+    "ABCDEFGHJKLMNPQRSTUVWXYZ",
+    "abcdefghijkmnpqrstuvwxyz",
+    "23456789",
+    "!@#$%*?",
+];
+
+/**
+ * A one-off password for a new account: 12 characters with at least one of each
+ * set, no look-alike characters. Returned once to whoever created the employee.
+ */
+const generateTemporaryPassword = (length = 12): string => {
+    const all = PASSWORD_SETS.join("");
+    const chars = PASSWORD_SETS.map((set) => set[randomInt(set.length)]);
+
+    while (chars.length < length) chars.push(all[randomInt(all.length)]);
+
+    for (let i = chars.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+
+    return chars.join("");
+};
+
+/**
+ * Next VAAD-#### code: one past the highest code in use. Counting rows would reuse a
+ * code once anyone has been deleted, so read the highest number instead.
+ */
+const nextEmployeeCode = async (tx: Prisma.TransactionClient): Promise<string> => {
+    const [row] = await tx.$queryRaw<{ max: number | null }[]>`
+        SELECT MAX(CAST(SUBSTRING(employee_code FROM 6) AS INTEGER)) AS max
+        FROM employees
+        WHERE employee_code ~ '^VAAD-[0-9]+$'
+    `;
+    return `VAAD-${String((row?.max ?? 0) + 1).padStart(4, "0")}`;
+};
+
+const isEmployeeCodeClash = (error: unknown) =>
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002" &&
+    JSON.stringify(error.meta?.target ?? "").includes("employee_code");
 
 const softDeactivate = async (id: string) => {
     return prisma.employee.update({
@@ -47,14 +92,27 @@ const softDeactivate = async (id: string) => {
 };
 
 
-export const createEmployee = async ({
+export const createEmployee = async (input: CreateEmployeeType) => {
+    // Two people created at the same moment can pick the same code; try again with the next one.
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await createEmployeeOnce(input);
+        } catch (error) {
+            if (attempt < 3 && isEmployeeCodeClash(error)) continue;
+            throw error;
+        }
+    }
+};
+
+const createEmployeeOnce = async ({
     first_name,
     last_name,
     email,
-    role = "employee",
     phone,
     job_title,
     hire_date,
+    employment_type = "full-time",
+    contract_end_date,
 }: CreateEmployeeType) => {
     return prisma.$transaction(async (tx) => {
         const existingEmployee = await tx.employee.findUnique({
@@ -85,14 +143,18 @@ export const createEmployee = async ({
             );
         }
 
-        const defaultPassword = "Vaad@123";
-        const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+        const temporaryPassword = generateTemporaryPassword();
+        const hashedPassword = await bcrypt.hash(temporaryPassword, 10);
 
-        const totalEmployees = await tx.employee.count();
-        const employeeCode = `VAAD-${String(totalEmployees + 1).padStart(4, "0")}`;
+        const employeeCode = await nextEmployeeCode(tx);
 
         const probationEndDate = new Date(hire_date);
         probationEndDate.setMonth(probationEndDate.getMonth() + 6);
+
+        // Probation never runs past a fixed-term end date.
+        if (contract_end_date && probationEndDate > contract_end_date) {
+            probationEndDate.setTime(contract_end_date.getTime());
+        }
 
         const employee = await tx.employee.create({
             data: {
@@ -100,12 +162,14 @@ export const createEmployee = async ({
                 last_name,
                 email,
                 password_hash: hashedPassword,
-                role,
+                role: "employee",
                 hire_date,
                 phone,
                 job_title,
                 employee_code: employeeCode,
                 probation_end_date: probationEndDate,
+                employment_type,
+                contract_end_date: FIXED_TERM_TYPES.includes(employment_type) ? contract_end_date : null,
             },
         });
 
@@ -120,6 +184,7 @@ export const createEmployee = async ({
                     `Welcome, ${employee.first_name}! ` +
                     "Your employee account has been created successfully.",
                 type: "EMPLOYEE",
+                link: "/profile",
             },
             tx
         );
@@ -151,6 +216,7 @@ export const createEmployee = async ({
                             `A new employee has been added: ` +
                             `${employee.first_name} ${employee.last_name}.`,
                         type: "EMPLOYEE",
+                        link: `/employees/${employee.id}`,
                     },
                     tx
                 )
@@ -168,7 +234,9 @@ export const createEmployee = async ({
                 job_title: employee.job_title,
                 employeeCode: employee.employee_code,
                 probationEndDate: employee.probation_end_date,
+                contractEndDate: employee.contract_end_date,
             },
+            temporaryPassword,
         };
     });
 };
@@ -213,6 +281,7 @@ export const getEmployee = async (id: string, user: User) => {
             employment_type: true,
             hire_date: true,
             probation_end_date: true,
+            contract_end_date: true,
             date_exited: true,
             work_email: true,
             owns_personal_computer: true,
@@ -266,9 +335,7 @@ export const getEmployee = async (id: string, user: User) => {
             );
         }
     }
-    const avatarUrl = employee.avatar_url
-        ? await getPresignedUrl(employee.avatar_url)
-        : null;
+    const avatarUrl = await getAvatarUrl(employee.avatar_url);
 
     return {
         id: employee.id,
@@ -297,6 +364,7 @@ export const getEmployee = async (id: string, user: User) => {
             employment_type: employee.employment_type,
             hire_date: employee.hire_date,
             probation_end_date: employee.probation_end_date,
+            contract_end_date: employee.contract_end_date,
             date_exited: employee.date_exited,
             work_email: employee.work_email,
             owns_personal_computer: employee.owns_personal_computer,
@@ -378,6 +446,7 @@ export const getMyProfile = async (user: User) => {
             employment_type: true,
             hire_date: true,
             probation_end_date: true,
+            contract_end_date: true,
             date_exited: true,
             work_email: true,
             owns_personal_computer: true,
@@ -420,9 +489,7 @@ export const getMyProfile = async (user: User) => {
         );
     }
 
-    const avatarUrl = employee.avatar_url
-        ? await getPresignedUrl(employee.avatar_url)
-        : null;
+    const avatarUrl = await getAvatarUrl(employee.avatar_url);
 
     return {
         id: employee.id,
@@ -453,6 +520,7 @@ export const getMyProfile = async (user: User) => {
             employment_type: employee.employment_type,
             hire_date: employee.hire_date,
             probation_end_date: employee.probation_end_date,
+            contract_end_date: employee.contract_end_date,
             date_exited: employee.date_exited,
             work_email: employee.work_email,
             owns_personal_computer: employee.owns_personal_computer,
@@ -502,11 +570,12 @@ export const getAllEmployees = async (
         search?: string;
         department?: string;
         status?: string;
+        employment_type?: EmploymentType;
         page?: number;
         limit?: number;
     }
 ) => {
-    const { search, department, status } = filters;
+    const { search, department, status, employment_type } = filters;
 
     const page = Math.max(
         1,
@@ -531,6 +600,10 @@ export const getAllEmployees = async (
             notIn: ["terminated", "dismissed", "resigned"],
         };
     }
+    if (employment_type) {
+        whereClause.employment_type = employment_type;
+    }
+
     // Managers can only see employees who report directly to them.
     if (isManager) {
         whereClause.manager_id = user.id;
@@ -648,9 +721,7 @@ export const getAllEmployees = async (
             last_name: emp.last_name,
             middle_name: emp.middle_name,
 
-            avatar_url: emp.avatar_url
-                ? await getPresignedUrl(emp.avatar_url)
-                : null,
+            avatar_url: await getAvatarUrl(emp.avatar_url),
 
             email: emp.email,
             phone: emp.phone,
@@ -755,6 +826,7 @@ export const updateEmployee = async ({
         "employment_type",
         "hire_date",
         "probation_end_date",
+        "contract_end_date",
         "date_exited",
         "owns_personal_computer",
         "paye_id",
@@ -774,6 +846,11 @@ export const updateEmployee = async ({
         "emergency_contact_name",
         "emergency_contact_relationship",
         "emergency_contact_number",
+        "next_of_kin_name",
+        "next_of_kin_relationship",
+        "next_of_kin_phone",
+        "next_of_kin_email",
+        "next_of_kin_address",
     ];
 
     // Reject users who are neither HR/Admin nor the employee themselves.
@@ -785,9 +862,10 @@ export const updateEmployee = async ({
         );
     }
 
-    // Validate the fields the current user is allowed to update.
-    const allowedFields =
-        isAdmin || isHR ? employeeFields : selfAllowedFields;
+    // Admin can edit anyone. HR can edit others fully, but on their own record
+    // only the self-service fields (so they cannot change their own role, status or pay).
+    const hasFullEdit = isAdmin || (isHR && !isSelf);
+    const allowedFields = hasFullEdit ? employeeFields : selfAllowedFields;
 
     const invalidFields = Object.keys(data).filter(
         (key) => !allowedFields.includes(key)
@@ -798,6 +876,23 @@ export const updateEmployee = async ({
             `You are not allowed to update: ${invalidFields.join(", ")}`,
             403,
             "FORBIDDEN_FIELDS"
+        );
+    }
+
+    // Only admins change system roles (sending the current role unchanged is fine).
+    if (!isAdmin && data.role !== undefined && data.role !== employee.role) {
+        throw new AppError(
+            "Only an admin can change system roles",
+            403,
+            "ROLE_CHANGE_FORBIDDEN"
+        );
+    }
+
+    if (data.manager_id && data.manager_id === id) {
+        throw new AppError(
+            "An employee cannot be their own manager",
+            400,
+            "INVALID_MANAGER"
         );
     }
 
@@ -837,6 +932,29 @@ export const updateEmployee = async ({
         );
     }
 
+    // Fixed-term staff need an end date after their hire date; other types never keep one.
+    const nextType = (data.employment_type ?? employee.employment_type) as EmploymentType;
+    const isFixedTerm = FIXED_TERM_TYPES.includes(nextType);
+    const nextEndDate =
+        data.contract_end_date !== undefined ? data.contract_end_date : employee.contract_end_date;
+    const nextHireDate = data.hire_date !== undefined ? data.hire_date : employee.hire_date;
+
+    if (isFixedTerm && !nextEndDate) {
+        throw new AppError(
+            "An end date is required for contract and intern staff",
+            400,
+            "CONTRACT_END_DATE_REQUIRED"
+        );
+    }
+
+    if (isFixedTerm && nextEndDate && nextHireDate && nextEndDate <= nextHireDate) {
+        throw new AppError(
+            "The end date must be after the hire date",
+            400,
+            "INVALID_CONTRACT_END_DATE"
+        );
+    }
+
     // Track whether the employee's status is changing.
     const statusChanged =
         data.status !== undefined &&
@@ -844,6 +962,10 @@ export const updateEmployee = async ({
 
     // Separate department assignments from ordinary employee fields.
     const { department_ids, ...employeeData } = data;
+
+    if (!isFixedTerm) {
+        employeeData.contract_end_date = null;
+    }
 
 
     // Clear the exit date when reactivating an inactive employee.
@@ -860,6 +982,14 @@ export const updateEmployee = async ({
         data.manager_id !== employee.manager_id;
 
     // 4. Perform all database updates and related records in one transaction.
+    // Filled inside the transaction; used for department notifications afterwards.
+    let addedDepartmentIds: string[] = [];
+    let removedDepartmentIds: string[] = [];
+    // A pure membership change (e.g. from the department page) gets the
+    // department notifications only, not the generic "profile updated" ones.
+    const onlyDepartmentsChanged =
+        department_ids !== undefined && Object.keys(employeeData).length === 0;
+
     const result = await prisma.$transaction(async (tx) => {
         // Load the employee's existing department assignments.
         const existingAssignments =
@@ -968,6 +1098,9 @@ export const updateEmployee = async ({
                 )
                 .map((assignment) => assignment.department.name);
 
+            addedDepartmentIds = uniqueDepartmentIds.filter((departmentId) => !previousIdSet.has(departmentId));
+            removedDepartmentIds = previousDepartmentIds.filter((departmentId) => !nextIdSet.has(departmentId));
+
             // Replace existing assignments with the new assignments.
             await tx.employeeDepartment.deleteMany({
                 where: { employee_id: id },
@@ -1059,18 +1192,19 @@ export const updateEmployee = async ({
             `${updatedEmployee.first_name} ${updatedEmployee.last_name}'s profile has been updated.`;
 
         // 8. Notify the employee whose profile was updated.
-        await createNotification(
+        if (!onlyDepartmentsChanged) await createNotification(
             {
                 userId: updatedEmployee.id,
                 title: notificationTitle,
                 message: employeeNotificationMessage,
                 type: "EMPLOYEE",
+                link: "/profile",
             },
             tx
         );
 
         // 9. Notify all active HR/Admin users except the affected employee.
-        const hrAndAdmins = await tx.employee.findMany({
+        const hrAndAdmins = onlyDepartmentsChanged ? [] : await tx.employee.findMany({
             where: {
                 role: { in: ["hr", "admin"] },
                 status: "active",
@@ -1087,6 +1221,7 @@ export const updateEmployee = async ({
                         title: notificationTitle,
                         message: hrNotificationMessage,
                         type: "EMPLOYEE",
+                        link: `/employees/${updatedEmployee.id}`,
                     },
                     tx
                 )
@@ -1107,6 +1242,7 @@ export const updateEmployee = async ({
                         `${updatedEmployee.first_name} ` +
                         `${updatedEmployee.last_name} has been assigned to you.`,
                     type: "EMPLOYEE",
+                    link: `/employees/${updatedEmployee.id}`,
                 },
                 tx
             );
@@ -1166,6 +1302,8 @@ export const updateEmployee = async ({
         };
 
     });
+
+    await notifyMembershipChanged(result, addedDepartmentIds, removedDepartmentIds, user.id);
 
     // 13. Remove sensitive data before returning the employee.
     const { password_hash, ...safeEmployee } = result;
@@ -1249,6 +1387,7 @@ export const deactivateEmployee = async (id: string, user: User) => {
                     `${employee.first_name} ${employee.last_name}'s ` +
                     "account has been deactivated.",
                 type: "EMPLOYEE",
+                link: `/employees/${employee.id}`,
             })
         );
     }
@@ -1351,6 +1490,7 @@ export const terminateEmployee = async (id: string, user: User) => {
                     `${employee.first_name} ${employee.last_name}'s ` +
                     "employment status has been marked as terminated.",
                 type: "EMPLOYEE",
+                link: `/employees/${employee.id}`,
             })
         );
     }

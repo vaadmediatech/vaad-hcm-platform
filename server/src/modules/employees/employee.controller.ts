@@ -1,7 +1,9 @@
 import { NextFunction, Request, Response } from "express";
 import { createEmployee, deactivateEmployee, getAllEmployees, getEmployee, getManagers, getMyProfile, terminateEmployee, updateEmployee } from "./employee.service.ts"
 import { AppError } from "../../errors/appError.ts";
-import { createEmployeeSchema, getAllEmployeesSchema, getEmployeeSchema, updateEmployeeSchema } from "./employee.validator.ts";
+import { getContractsEnding } from "./contract.service.ts";
+import { startOnboardingForNewHire } from "../onboarding/onboarding.progress.service.ts";
+import { createEmployeeSchema, contractsEndingQuerySchema, getAllEmployeesSchema, getEmployeeSchema, updateEmployeeSchema } from "./employee.validator.ts";
 
 
 export const createEmployeeController = async (req: Request, res: Response) => {
@@ -19,15 +21,21 @@ export const createEmployeeController = async (req: Request, res: Response) => {
 
     const result = await createEmployee({
         ...parsed.data,
-        hire_date: parsed.data.hire_date
-            ? new Date(parsed.data.hire_date)
+        hire_date: new Date(parsed.data.hire_date),
+        contract_end_date: parsed.data.contract_end_date
+            ? new Date(parsed.data.contract_end_date)
             : undefined,
     });
+
+    // Every new hire gets the onboarding checklist straight away.
+    await startOnboardingForNewHire(result.user.id, req.user!.id);
 
     return res.status(201).json({
         success: true,
         message: "Employee created successfully",
         data: result.user,
+        // Shown once to whoever created the account; it is never stored or sent again.
+        temporaryPassword: result.temporaryPassword,
     });
 };
 
@@ -195,3 +203,17 @@ export const getManagersController = async (req: Request, res: Response) => {
     });
 
 }
+
+/* GET /api/employees/contracts-ending?days=60 — admin/HR see everyone, managers their reports. */
+export const getContractsEndingController = async (req: Request, res: Response) => {
+    const user = req.user;
+    if (!user) throw new AppError("Unauthorized", 401, "NO_USER");
+
+    const { days } = contractsEndingQuerySchema.parse(req.query);
+    const data = await getContractsEnding({
+        days,
+        managerId: user.role === "manager" ? user.id : undefined,
+    });
+
+    return res.status(200).json({ success: true, data });
+};

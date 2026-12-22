@@ -1,13 +1,43 @@
 import { z } from "zod";
 
-export const createEmployeeSchema = z.object({
-  first_name: z.string().min(2),
-  last_name: z.string().min(2),
-  email: z.email(),
-  phone: z.string().optional(),
-  job_title: z.string().optional(),
-  hire_date: z.string().optional(),
-});
+export const EMPLOYMENT_TYPES = ["full-time", "part-time", "contract", "intern"] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+
+/** Types with a fixed end date: the contract or internship end date is required. */
+export const FIXED_TERM_TYPES: readonly EmploymentType[] = ["contract", "intern"];
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the format YYYY-MM-DD");
+
+export const createEmployeeSchema = z
+  .object({
+    first_name: z.string().trim().min(2),
+    last_name: z.string().trim().min(2),
+    email: z.email(),
+    phone: z.string().optional(),
+    job_title: z.string().optional(),
+    hire_date: isoDay,
+    employment_type: z.enum(EMPLOYMENT_TYPES).default("full-time"),
+    contract_end_date: isoDay.optional(),
+  })
+  .superRefine((value, ctx) => {
+    const fixedTerm = FIXED_TERM_TYPES.includes(value.employment_type);
+
+    if (fixedTerm && !value.contract_end_date) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["contract_end_date"],
+        message: "An end date is required for contract and intern staff",
+      });
+    }
+
+    if (value.contract_end_date && value.contract_end_date <= value.hire_date) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["contract_end_date"],
+        message: "The end date must be after the hire date",
+      });
+    }
+  });
 
 const optionalDate = z.preprocess(
   (value) => (value === "" ? undefined : value),
@@ -51,14 +81,19 @@ export const updateEmployeeSchema = z.object({
   job_description: z.string().optional(),
 
   department_ids: z.array(z.string().check(z.uuid())).optional(),
-  manager_id: z.string().check(z.uuid()).optional(),
+  // "" or null removes the manager.
+  manager_id: z.preprocess(
+    (value) => (value === "" ? null : value),
+    z.string().check(z.uuid()).nullable().optional()
+  ),
   work_email: z.email().optional().or(z.literal("")),
 
   status: z.enum(["active", "inactive","unconfirmed","resigned","dismissed","terminated"]).optional(),
-  employment_type: z.enum(["full-time", "part-time", "contract", "intern"]).optional(),
+  employment_type: z.enum(EMPLOYMENT_TYPES).optional(),
 
   hire_date: optionalDate,
   probation_end_date: optionalDate,
+  contract_end_date: optionalDate,
   date_exited: optionalDate,
 
   owns_personal_computer: z.boolean().optional(),
@@ -82,6 +117,10 @@ export const getAllEmployeesSchema = z.object({
     search: z.string().optional(),
     department: z.string().optional(),
     status: z.string().optional(),
+    employment_type: z.enum(EMPLOYMENT_TYPES).optional(),
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+export const contractsEndingQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(60),
 });
