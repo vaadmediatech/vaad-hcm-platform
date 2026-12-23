@@ -1,81 +1,47 @@
-import { FileText, LayoutDashboard, Settings, Wallet } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { visibleLeaveTabs, type LeaveTabId } from "./leaveTabs.config";
 
-
-export type LeaveTabsTypes =
-    | "Overview"
-    | "Requests"
-    | "Balances"
-    | "Leave Types"
-    | "My Leaves";
+type Role = string | undefined;
 
 interface LeaveTabsProps {
-    activeTab: LeaveTabsTypes;
-    onTabChange: (tab: LeaveTabsTypes) => void;
+  role: Role;
+  activeTab: LeaveTabId;
+  onTabChange: (tab: LeaveTabId) => void;
+  /** Shown as a badge on Requests. */
+  pendingCount?: number;
 }
 
-const tabs = [
-    {
-        id: "Overview" as const,
-        label: "Overview",
-        icon: LayoutDashboard,
-    },
-    {
-        id: "Requests" as const,
-        label: "Requests",
-        icon: FileText,
-    },
-    {
-        id: "Balances" as const,
-        label: "Balances",
-        icon: Wallet,
-    },
-    {
-        id: "Leave Types" as const,
-        label: "Leave Types",
-        icon: Settings,
-    },
-    {
-        id: "My Leaves" as const,
-        label: "My Leaves",
-        icon: Settings,
-    },
-];
-
-const LeaveTabs = ({ activeTab, onTabChange }: LeaveTabsProps) => {
-  
-   const visibleTabs = tabs;
-
-    return (
-        <div className="mt-6 border-b border-gray-200">
-            <div className="flex gap-6 overflow-x-auto">
-                {visibleTabs.map((tab) => {
-                    const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
-
-                    return (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => onTabChange(tab.id)}
-                            className={`relative flex shrink-0 cursor-pointer items-center gap-2 pb-3 text-sm font-medium transition-colors ${
-                                isActive
-                                    ? "text-primary"
-                                    : "text-muted-foreground hover:text-foreground"
-                            }`}
-                        >
-                            <Icon className="h-4 w-4" />
-
-                            {tab.label}
-
-                            {isActive && (
-                                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />
-                            )}
-                        </button>
-                    );
-                })}
-            </div>
-        </div>
-    );
-};
+const LeaveTabs = ({ role, activeTab, onTabChange, pendingCount = 0 }: LeaveTabsProps) => (
+  <nav aria-label="Leave sections" className="border-b border-slate-200">
+    <div className="-mb-px flex gap-1 overflow-x-auto">
+      {visibleLeaveTabs(role).map((tab) => {
+        const Icon = tab.icon;
+        const active = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onTabChange(tab.id)}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm font-medium transition",
+              active
+                ? "border-[#1078A9] text-[#1078A9]"
+                : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800"
+            )}
+          >
+            <Icon className="size-4" />
+            {tab.label}
+            {tab.id === "requests" && pendingCount > 0 && (
+              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] leading-none font-semibold text-amber-800 tabular-nums">
+                {pendingCount}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  </nav>
+);
 
 export default LeaveTabs;

@@ -1,10 +1,35 @@
 import { z } from "zod";
 
+/** Stored gender values. Leave types can be limited to female or male. */
+export const GENDERS = ["female", "male", "prefer_not_to_say"] as const;
+export type Gender = (typeof GENDERS)[number];
+
+/** Normalizes free text ("Female", "M", "") to a stored gender; null clears it; undefined = not recognised. */
+export const normalizeGender = (value: unknown): Gender | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = String(value).trim().toLowerCase().replace(/\s+/g, "_");
+  if (!text) return null;
+  if (text === "f" || text === "female") return "female";
+  if (text === "m" || text === "male") return "male";
+  if (text === "prefer_not_to_say") return "prefer_not_to_say";
+  return undefined;
+};
+
 export const EMPLOYMENT_TYPES = ["full-time", "part-time", "contract", "intern"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 
 /** Types with a fixed end date: the contract or internship end date is required. */
 export const FIXED_TERM_TYPES: readonly EmploymentType[] = ["contract", "intern"];
+
+/** "Female", "M", "" and similar become a stored gender; "" or null clears it. */
+const genderField = z.preprocess(
+  (value) => {
+    const normalized = normalizeGender(value);
+    return normalized === undefined && value !== undefined ? value : normalized;
+  },
+  z.enum(GENDERS, "Choose female, male or prefer not to say").nullable().optional()
+);
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the format YYYY-MM-DD");
 
@@ -15,6 +40,7 @@ export const createEmployeeSchema = z
     email: z.email(),
     phone: z.string().optional(),
     job_title: z.string().optional(),
+    gender: genderField,
     hire_date: isoDay,
     employment_type: z.enum(EMPLOYMENT_TYPES).default("full-time"),
     contract_end_date: isoDay.optional(),
@@ -49,7 +75,7 @@ export const updateEmployeeSchema = z.object({
   first_name: z.string().min(2).optional(),
   middle_name: z.string().max(100).optional(),
   last_name: z.string().min(2).optional(),
-  gender: z.string().optional(),
+  gender: genderField,
   date_of_birth: optionalDate,
   nationality: z.string().optional(),
   phone: z.string().optional(),

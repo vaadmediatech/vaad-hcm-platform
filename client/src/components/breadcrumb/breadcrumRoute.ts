@@ -85,6 +85,10 @@ export const breadcrumbRoutes = [
     ],
   },
   {
+    match: /^\/my-payslips$/,
+    breadcrumbs: [{ label: "My Payslips", path: "/my-payslips" }],
+  },
+  {
     match: /^\/my-documents$/,
     breadcrumbs: [
       { label: "My Documents", path: "/my-documents" },

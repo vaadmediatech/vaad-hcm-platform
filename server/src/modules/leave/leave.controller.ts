@@ -1,9 +1,8 @@
 import { Request, Response } from "express"
-import { approveOrRejectParamsSchema, approveOrRejectSchema, cancelLeaveRequestParamsSchema, CreateLeaveTypeSchema, employeeIdParamsSchema, getLeaveBalanceParamsSchema, getLeaveRequestSchema, getLeaveSchema, submitRequestSchema, updateLeaveTypeSchema } from "./leave.validator.ts"
+import { approveOrRejectParamsSchema, approveOrRejectSchema, cancelLeaveRequestParamsSchema, CreateLeaveTypeSchema, employeeIdParamsSchema, getLeaveRequestSchema, getLeaveSchema, onLeaveQuerySchema, submitRequestSchema, updateLeaveTypeSchema } from "./leave.validator.ts"
 import { AppError } from "../../errors/appError.ts";
-import { approveOrRejectRequest, cancelRequest, createLeaveTypes, deleteLeaveTypes, getAdminLeaveStats, getAllLeaveBalances, getAllLeaveTypes, getCurrentlyOnLeave, getEmployeeLeaveBalance, getEmployeeLeaveStats, getLeaveRequestById, getLeaveRequests, getLeaveTypes, getManagerLeaveStats, getMyLeaveBalance, getRecentLeaveRequest, getTeamLeaveBalances, submitLeaveRequests, updateLeaveTypes } from "./leave.service.ts";
+import { approveOrRejectRequest, cancelRequest, createLeaveTypes, deleteLeaveTypes, getAllLeaveBalances, getAllLeaveTypes, getCurrentlyOnLeave, getEmployeeLeaveBalance, getLeaveRequestById, getLeaveRequests, getLeaveStatsFor, getLeaveTypes, getMyLeaveBalance, getRecentLeaveRequest, getTeamLeaveBalances, submitLeaveRequests, updateLeaveTypes } from "./leave.service.ts";
 import z from "zod";
-import { LeaveStats } from "./leave.types.ts";
 
 
 
@@ -145,12 +144,14 @@ export const deleteLeaveTypesController = async (
 
 export const getAllLeaveTypesController = async (req: Request, res: Response) => {
 
-    const leaveTypes = await getAllLeaveTypes();
+    const { data, summary } = await getAllLeaveTypes(req.user!);
 
     return res.status(200).json({
         success: true,
-        count: leaveTypes.length,
-        data: leaveTypes,
+        count: data.length,
+        data,
+        // Admin/HR only: people missing details that limited leave types depend on.
+        ...(summary && { summary }),
     });
 }
 
@@ -238,6 +239,8 @@ export const getAllLeaveBalancesController = async (
         search,
         departmentId,
         leaveTypeId,
+        // Managers get the same view, limited to their direct reports.
+        managerId: req.user.role === "manager" ? req.user.id : undefined,
         page,
         limit,
     });
@@ -274,7 +277,7 @@ export const getEmployeeLeaveBalanceController = async (
 
     const { id } = parsed.data;
 
-    const balances = await getEmployeeLeaveBalance(id);
+    const balances = await getEmployeeLeaveBalance(id, req.user);
 
     return res.status(200).json({
         success: true,
@@ -466,30 +469,8 @@ export const getLeaveStats = async (req: Request, res: Response) => {
         });
     }
 
-    const { role, id } = req.user;
-
-    let stats: LeaveStats;
-
-    switch (role) {
-        case "admin":
-        case "hr":
-            stats = await getAdminLeaveStats();
-            break;
-
-        case "manager":
-            stats = await getManagerLeaveStats(id);
-            break;
-
-        case "employee":
-            stats = await getEmployeeLeaveStats(id);
-            break;
-
-        default:
-            return res.status(403).json({
-                success: false,
-                message: "You do not have permission to access this dashboard.",
-            });
-    }
+    // Admin/HR: everyone; managers: their direct reports; employees: themselves.
+    const stats = await getLeaveStatsFor(req.user);
 
     return res.status(200).json({
         success: true,
@@ -507,7 +488,8 @@ export const getCurrentlyOnLeaveController = async (req: Request, res: Response)
         });
     }
 
-    const currentlyOnLeave = await getCurrentlyOnLeave(req.user)
+    const { days } = onLeaveQuerySchema.parse(req.query);
+    const currentlyOnLeave = await getCurrentlyOnLeave(req.user, days)
 
     return res.status(200).json({
         success: true,

@@ -1,98 +1,45 @@
 import type { Request, Response } from "express";
+import { z } from "zod";
+import prisma from "../../config/prisma.ts";
+import { notifySafely } from "../notifications/notification.service.ts";
+import { notifyPayslipsReady } from "../payroll/payroll.notifications.ts";
+import { generatePayrollPayslips, getMyPayslips, getPayslipDownload, listPayrollPayslips } from "./payslip.service.ts";
 
-import { AppError } from "../../errors/appError.ts";
-import { generatePayrollPayslips, getPayslipDownload, listPayrollPayslips } from "./payslip.service.ts";
+const payrollIdSchema = z.object({ payrollId: z.uuid("Invalid payroll ID") });
+const payslipIdSchema = z.object({ payslipId: z.uuid("Invalid payslip ID") });
+const listQuerySchema = z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    search: z.string().trim().max(100).default(""),
+});
 
+const ok = (res: Response, data: unknown, message: string) => res.status(200).json({ success: true, message, data });
 
-
-export const generatePayrollPayslipsController = async (
-    req: Request,
-    res: Response
-) => {
-    const { payrollId } = req.params;
-
-    if (typeof payrollId !== "string") {
-        throw new AppError("Invalid payroll ID.", 400, "INVALID_PAYROLL_ID");
-    }
-
+/** Creates missing or failed payslips of a paid run (admin/HR). */
+export const generatePayrollPayslipsController = async (req: Request, res: Response) => {
+    const { payrollId } = payrollIdSchema.parse(req.params);
     const result = await generatePayrollPayslips(payrollId);
-
-    return res.status(200).json({
-        success: true,
-        message:
-            result.readyCount > 0
-                ? "Payroll payslips are ready."
-                : "This payroll has no employees to generate payslips for.",
-        data: result,
-    });
+    if (result.newlyReadyEmployeeIds.length > 0) {
+        const payroll = await prisma.monthlyPayroll.findUniqueOrThrow({ where: { id: payrollId }, select: { id: true, month: true, year: true } });
+        await notifySafely(() => notifyPayslipsReady(payroll, result.newlyReadyEmployeeIds));
+    }
+    return ok(
+        res,
+        result,
+        result.failedCount > 0 ? `${result.failedCount} payslip(s) couldn't be created. Try again.` : "Payslips are ready."
+    );
 };
 
-export const listPayrollPayslipsController = async (
-    req: Request,
-    res: Response
-) => {
-    const { payrollId } = req.params;
-
-    if (typeof payrollId !== "string") {
-        throw new AppError("Invalid payroll ID.", 400, "INVALID_PAYROLL_ID");
-    }
-
-    const { page: rawPage = "1", limit: rawLimit = "25", search = "" } = req.query;
-
-    if (
-        typeof rawPage !== "string" ||
-        !/^[1-9]\d*$/.test(rawPage) ||
-        typeof rawLimit !== "string" ||
-        !/^[1-9]\d*$/.test(rawLimit) ||
-        typeof search !== "string"
-    ) {
-        throw new AppError(
-            "Invalid payslip filters.",
-            400,
-            "INVALID_PAYSLIP_FILTERS"
-        );
-    }
-
-    const page = Number(rawPage);
-    const limit = Number(rawLimit);
-
-    if (limit > 100 || (page - 1) * limit > 2_147_483_647) {
-        throw new AppError(
-            "Pagination is out of range. The maximum limit is 100.",
-            400,
-            "INVALID_PAYSLIP_FILTERS"
-        );
-    }
-
-    const result = await listPayrollPayslips(payrollId, {
-        page,
-        limit,
-        search: search.trim(),
-    });
-
-    return res.status(200).json({
-        success: true,
-        message: "Payroll payslips retrieved successfully.",
-        data: result,
-    });
+export const listPayrollPayslipsController = async (req: Request, res: Response) => {
+    const { payrollId } = payrollIdSchema.parse(req.params);
+    return ok(res, await listPayrollPayslips(payrollId, listQuerySchema.parse(req.query)), "Payslips retrieved.");
 };
 
+export const getMyPayslipsController = async (req: Request, res: Response) =>
+    ok(res, await getMyPayslips(req.user!.id), "Your payslips retrieved.");
 
 export const downloadPayslipController = async (req: Request, res: Response) => {
-    const { payslipId } = req.params;
-
-    if (typeof payslipId !== "string") {
-        throw new AppError("Invalid payslip ID.", 400, "INVALID_PAYSLIP_ID");
-    }
-
-    const result = await getPayslipDownload(payslipId);
-
-    return res
-        .set("Cache-Control", "private, no-store")
-        .status(200)
-        .json({
-            success: true,
-            message: "Payslip download link created.",
-            data: result,
-        });
+    const { payslipId } = payslipIdSchema.parse(req.params);
+    const result = await getPayslipDownload(payslipId, { id: req.user!.id, role: req.user!.role });
+    return res.set("Cache-Control", "private, no-store").status(200).json({ success: true, message: "Download link created.", data: result });
 };

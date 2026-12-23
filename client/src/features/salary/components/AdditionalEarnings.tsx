@@ -1,157 +1,66 @@
-
+import { Gift, Sparkles } from "lucide-react";
 import type { AdditionalEarning } from "@/features/salary/types/salary.types";
+import { FREQUENCY, SYSTEM_EARNINGS, money } from "../utils/salaryUi";
 
 interface AdditionalEarningsProps {
-  earnings: AdditionalEarning[];
+    earnings: AdditionalEarning[];
 }
 
-const formatCurrency = (amount: number) =>
-  new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency: "NGN",
-    maximumFractionDigits: 0,
-  }).format(amount);
+const describe = (earning: AdditionalEarning) =>
+    earning.calculationType === "PERCENTAGE" && earning.percentage != null
+        ? `${Number(earning.percentage)}% of ${earning.calculationBase != null ? money(earning.calculationBase) : "base"}`
+        : "Fixed amount";
 
-const formatFrequency = (frequency: AdditionalEarning["frequency"]) => {
-  switch (frequency) {
-    case "MONTHLY":
-      return "Monthly";
-    case "ANNUAL":
-      return "Annual";
-    case "ONE_TIME":
-      return "One-time";
-    default:
-      return frequency;
-  }
-};
+/** Earnings on top of the base: the automatic ones first, then anything HR added. */
+const AdditionalEarnings = ({ earnings }: AdditionalEarningsProps) => {
+    const sorted = [...earnings].sort((a, b) => Number(SYSTEM_EARNINGS.has(b.name)) - Number(SYSTEM_EARNINGS.has(a.name)));
 
-const formatCalculation = (earning: AdditionalEarning) => {
-  if (earning.percentage != null) {
-    return `${Number(earning.percentage)}% of Annual Basic`;
-  }
+    return (
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+            <header className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+                <span className="flex size-9 items-center justify-center rounded-xl bg-[#1078A9]/10 text-[#1078A9]">
+                    <Gift className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-semibold text-slate-900">Additional earnings</h3>
+                    <p className="text-xs text-slate-500">Bonuses and allowances outside the base salary</p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 tabular-nums">{earnings.length}</span>
+            </header>
 
-  return "Fixed amount";
-};
-
-const AdditionalEarnings = ({
-  earnings,
-}: AdditionalEarningsProps) => {
-  const totalAmount = earnings.reduce(
-    (total, earning) => total + Number(earning.amount),
-    0
-  );
-
-  return (
-    <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-100 px-6 py-5">
-        <div>
-          <h2 className="text-base font-semibold text-gray-900">
-            Additional Earnings
-          </h2>
-
-          <p className="mt-1 text-sm text-gray-500">
-            Bonuses, allowances, and other earnings outside the base salary.
-          </p>
-        </div>
-
-        <span className="rounded-full bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-600">
-          {earnings.length}{" "}
-          {earnings.length === 1 ? "earning" : "earnings"}
-        </span>
-      </div>
-
-      {/* Table */}
-      {earnings.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-gray-100 bg-gray-50/60">
-                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-400">
-                  Earning
-                </th>
-
-                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-400">
-                  Calculation
-                </th>
-
-                <th className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-400">
-                  Amount
-                </th>
-
-                <th className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-400">
-                  Frequency
-                </th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-gray-100">
-              {earnings.map((earning) => (
-                <tr
-                  key={earning.id}
-                  className="transition hover:bg-gray-50/50"
-                >
-                  <td className="px-6 py-4">
-                    <p className="text-sm font-medium text-gray-900">
-                      {earning.name}
-                    </p>
-                  </td>
-
-                  <td className="px-6 py-4">
-                    <span className="inline-flex rounded-md bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
-                      {formatCalculation(earning)}
-                    </span>
-                  </td>
-
-                  <td className="px-6 py-4 text-right">
-                    <p className="text-sm font-semibold text-gray-900">
-                      {formatCurrency(Number(earning.amount))}
-                    </p>
-                  </td>
-
-                  <td className="px-6 py-4 text-right">
-                    <span className="inline-flex rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">
-                      {formatFrequency(earning.frequency)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-
-            <tfoot>
-              <tr className="border-t border-gray-200 bg-gray-50/60">
-                <td className="px-6 py-4">
-                  <p className="text-sm font-semibold text-gray-900">
-                    Total
-                  </p>
-                </td>
-
-                <td />
-                
-                <td className="px-6 py-4 text-right">
-                  <p className="text-sm font-bold text-gray-900">
-                    {formatCurrency(totalAmount)}
-                  </p>
-                </td>
-
-                <td />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      ) : (
-        <div className="px-6 py-10 text-center">
-          <p className="text-sm font-medium text-gray-700">
-            No additional earnings
-          </p>
-
-          <p className="mt-1 text-sm text-gray-400">
-            No bonuses, allowances, or other earnings have been added.
-          </p>
-        </div>
-      )}
-    </section>
-  );
+            {sorted.length === 0 ? (
+                <p className="px-6 py-10 text-center text-sm text-slate-500">No additional earnings.</p>
+            ) : (
+                <ul className="divide-y divide-slate-100">
+                    {sorted.map((earning) => {
+                        const automatic = SYSTEM_EARNINGS.has(earning.name);
+                        const frequency = FREQUENCY[earning.frequency];
+                        return (
+                            <li key={earning.id} className="flex items-center gap-4 px-6 py-3.5">
+                                <div className="min-w-0 flex-1">
+                                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-800">
+                                        {earning.name}
+                                        {automatic && (
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700">
+                                                <Sparkles className="size-3" /> Automatic
+                                            </span>
+                                        )}
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-slate-500">
+                                        {describe(earning)} · {frequency.label}
+                                    </p>
+                                </div>
+                                <p className="shrink-0 text-right">
+                                    <span className="block text-sm font-semibold text-slate-900 tabular-nums">{money(earning.amount)}</span>
+                                    <span className="text-[11px] text-slate-400">{frequency.per}</span>
+                                </p>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </section>
+    );
 };
 
 export default AdditionalEarnings;

@@ -3,7 +3,12 @@ export interface LeaveStats {
   pendingRequests: number;
   approvedLeaves: number;
   rejectedLeaves: number;
+  cancelledRequests: number;
   currentlyOnLeave: number;
+  /** Approved leave starting within the next 30 days. */
+  upcomingLeaves: number;
+  /** Approved working days taken so far this calendar year. */
+  daysTakenThisYear: number;
 }
 
 export interface LeaveStatsResponse {
@@ -12,7 +17,7 @@ export interface LeaveStatsResponse {
   data: LeaveStats;
 }
 
-export type LeaveStatus = "pending" | "approved" | "rejected";
+export type LeaveStatus = "pending" | "approved" | "rejected" | "cancelled";
 
 
 export interface LeaveEmployee {
@@ -34,7 +39,9 @@ export interface LeaveRequestSummary {
   total_days: number;
   status: LeaveStatus;
   created_at: string;
-  employee: LeaveEmployee;
+  /** Only on /on-leave: true when the leave is happening today. */
+  is_current?: boolean;
+  employee: LeaveEmployee & { job_title?: string | null };
   leaveType: LeaveTypeSummary;
 }
 
@@ -50,10 +57,9 @@ export interface LeaveRequestEmployee {
   last_name: string;
   email: string;
   avatar_url: string | null;
-  department: {
-    id: string;
-    name: string;
-  } | null;
+  job_title?: string | null;
+  /** Present on the single-request endpoint. */
+  departments?: { id: string; name: string }[];
 }
 
 export interface LeaveRequest {
@@ -65,14 +71,24 @@ export interface LeaveRequest {
   status: LeaveStatus;
   approved_at: string | null;
   created_at: string;
+  rejection_reason?: string | null;
   employee: LeaveRequestEmployee;
   leaveType: LeaveTypeSummary;
+}
+
+export interface LeaveRequestCounts {
+  all: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+  cancelled: number;
 }
 
 export interface LeaveRequestResponse {
   success: boolean;
   message: string;
   data: LeaveRequest[];
+  counts: LeaveRequestCounts;
   pagination: {
     page: number;
     limit: number;
@@ -121,11 +137,24 @@ export interface LeaveBalancePagination {
   hasPreviousPage: boolean;
 }
 
+export interface LeaveBalanceTypeRow {
+  leave_type_id: string;
+  name: string;
+  entitled: number;
+  used: number;
+  pending: number;
+  remaining: number;
+}
+
 export interface LeaveBalanceItem {
   employee: LeaveBalanceEmployee;
   total_used: number;
+  total_entitled: number;
+  total_pending: number;
+  total_remaining: number;
   active_types_used: number;
   leave_types_used: string[];
+  balances: LeaveBalanceTypeRow[];
 }
 
 export interface LeaveBalanceResponse {
@@ -139,6 +168,8 @@ export interface EmployeeLeaveBalance {
   leaveType: {
     id: string;
     name: string;
+    is_paid?: boolean;
+    requires_document?: boolean;
   };
   allocated: number;
   used: number;
@@ -164,15 +195,34 @@ export interface LeaveType {
   carries_over: boolean;
   max_carryover_days: number;
   created_at: string;
+  /** Who gets it. Empty lists mean everyone. */
+  eligible_genders: EligibleGender[];
+  eligible_employment_types: EmploymentTypeValue[];
+  min_service_months: number;
+  /** Whether the signed-in user qualifies today. */
+  eligible: boolean;
+  /** Admin/HR only: how many current employees qualify today. */
+  eligible_count?: number;
+}
+
+export type EligibleGender = "female" | "male";
+export type EmploymentTypeValue = "full-time" | "part-time" | "contract" | "intern";
+
+export interface LeaveEligibility {
+  eligible_genders: EligibleGender[];
+  eligible_employment_types: EmploymentTypeValue[];
+  min_service_months: number;
 }
 
 export interface LeaveTypesResponse {
   success: boolean;
   count: number;
   data: LeaveType[];
+  /** Admin/HR only: people missing details that limited leave types depend on. */
+  summary?: { active_employees: number; missing_gender: number; missing_hire_date: number };
 }
 
-export interface CreateLeaveTypePayload {
+export interface CreateLeaveTypePayload extends LeaveEligibility {
   name: string;
   default_days_per_year: number | null;
   requires_document: boolean;
@@ -208,7 +258,6 @@ export interface SubmitLeaveRequestType {
   start_date: string;
   end_date: string;
   reason?: string;
-  document_url?: string;
 }
 
 export interface SubmitLeaveRequestResponse {
@@ -320,7 +369,7 @@ export interface ApiError {
   message: string;
 }
 
-export interface UpdateLeaveTypePayload {
+export interface UpdateLeaveTypePayload extends Partial<LeaveEligibility> {
   id: string;
   name?: string;
   is_paid?: boolean;

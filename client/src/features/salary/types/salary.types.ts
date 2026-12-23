@@ -82,7 +82,8 @@ export type CreateEmployeeSalaryDTO = {
   paye: number;
 };
 
-export type SalaryStatus = "ACTIVE" | "ENDED" | "NOT_CONFIGURED";
+/** ACTIVE: a salary covers today. SCHEDULED: one starts later. ENDED: only past ones. */
+export type SalaryStatus = "ACTIVE" | "SCHEDULED" | "ENDED" | "NOT_CONFIGURED";
 
 export interface EmployeeSalarySummary {
   id: string;
@@ -91,6 +92,7 @@ export interface EmployeeSalarySummary {
   paye: number;
   netPay: number;
   effectiveDate: string;
+  endDate?: string | null;
 }
 
 export interface SalaryDepartment {
@@ -109,7 +111,10 @@ export interface EmployeeWithSalary {
   jobTitle: string | null;
   employmentStatus: string;
   departments: SalaryDepartment[];
+  /** The salary that covers today. */
   salary: EmployeeSalarySummary | null;
+  /** The next salary change, if one is scheduled. */
+  upcomingSalary?: EmployeeSalarySummary | null;
   salaryStatus: SalaryStatus;
 }
 
@@ -125,6 +130,7 @@ export interface SalaryPagination {
 export interface GetEmployeesSalaryResponse {
   success: boolean;
   data: EmployeeWithSalary[];
+  summary?: { all: number; active: number; scheduled: number; ended: number; notConfigured: number };
   pagination: SalaryPagination;
 }
 

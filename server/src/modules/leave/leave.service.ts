@@ -1,12 +1,12 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../config/prisma.ts";
 import { AppError } from "../../errors/appError.ts";
-import { calculateWorkingDays } from "../../utils/date.utils.ts";
 import { User } from "../employees/employee.service.ts";
 import { getAvatarUrl } from "../../config/storage.ts";
 import { assertCanAccessEmployee } from "../../utils/access.ts";
 import { createNotification, createNotifications, getHrRecipientIds, notifySafely } from "../notifications/notification.service.ts";
-import { DateTime } from "luxon";
+import { activeEmployeeWhere, addDays, catchUpLeaveDays, countWorkingDays, ensureLeaveBalance, leaveToday, leaveYearOf } from "./leave.year.ts";
+import { eligibilityPersonSelect, eligibilityProblem, isEligible, syncLeaveBalances } from "./leave.eligibility.ts";
 import { CreateLeaveTypes, DeleteLeaveType, GetLeaveRequestsInput, LeaveBalanceFilters, SubmitLeaveRequestType, UpdateLeaveTypes } from "./leave.types.ts";
 
 export const createLeaveTypes = async ({
@@ -16,6 +16,9 @@ export const createLeaveTypes = async ({
     requires_document,
     max_carryover_days,
     default_days_per_year,
+    eligible_genders,
+    eligible_employment_types,
+    min_service_months,
     user,
 }: CreateLeaveTypes) => {
     if (user.role !== "admin" && user.role !== "hr") {
@@ -73,30 +76,18 @@ export const createLeaveTypes = async ({
             data: {
                 name: normalizedName,
                 default_days_per_year: default_days_per_year ?? null,
-                is_paid: is_paid ?? false,
+                is_paid: is_paid ?? true,
                 requires_document: requires_document ?? false,
                 carries_over: carries_over ?? false,
                 max_carryover_days: maxCarryover,
+                eligible_genders: eligible_genders ?? [],
+                eligible_employment_types: eligible_employment_types ?? [],
+                min_service_months: min_service_months ?? 0,
             },
         });
 
-        // Get ALL employees regardless of status
-        const employees = await tx.employee.findMany({
-            select: {
-                id: true,
-            },
-        });
-
-        if (employees.length > 0) {
-            await tx.leaveBalance.createMany({
-                data: employees.map((employee) => ({
-                    employee_id: employee.id,
-                    leave_type_id: leaveType.id,
-                    entitled_days: default_days_per_year ?? 0,
-                    used_days: 0,
-                })),
-            });
-        }
+        // Give every eligible current employee this year's allowance.
+        await syncLeaveBalances(tx, { leaveTypeIds: [leaveType.id] });
 
         return leaveType;
     });
@@ -111,6 +102,9 @@ export const updateLeaveTypes = async ({
     requires_document,
     max_carryover_days,
     default_days_per_year,
+    eligible_genders,
+    eligible_employment_types,
+    min_service_months,
     user,
 }: UpdateLeaveTypes) => {
     // 1. Permission validation
@@ -208,64 +202,30 @@ export const updateLeaveTypes = async ({
                 ...(default_days_per_year !== undefined && {
                     default_days_per_year,
                 }),
+                ...(eligible_genders !== undefined && { eligible_genders }),
+                ...(eligible_employment_types !== undefined && { eligible_employment_types }),
+                ...(min_service_months !== undefined && { min_service_months }),
             },
         });
 
-        // 7. Synchronize employee entitlements when annual days change
+        // 7. When the yearly allowance changes, adjust this year's balances by the
+        //    difference, so carry-over and days already used or booked are kept.
+        //    Earlier years are history and stay as they were.
         if (default_days_per_year !== undefined) {
-            const newEntitlement = default_days_per_year ?? 0;
+            const year = leaveYearOf(leaveToday());
+            const delta = (default_days_per_year ?? 0) - (existingLeaveType.default_days_per_year ?? 0);
 
-            // Update existing employee balances.
-            // used_days is deliberately preserved.
-            await tx.leaveBalance.updateMany({
-                where: {
-                    leave_type_id: id,
-                },
-                data: {
-                    entitled_days: newEntitlement,
-                },
-            });
-
-            // Get all employees, including inactive employees.
-            const employees = await tx.employee.findMany({
-                select: {
-                    id: true,
-                },
-            });
-
-            // Find employees who already have a balance.
-            const existingBalances = await tx.leaveBalance.findMany({
-                where: {
-                    leave_type_id: id,
-                },
-                select: {
-                    employee_id: true,
-                },
-            });
-
-            const existingEmployeeIds = new Set(
-                existingBalances.map((balance) => balance.employee_id)
-            );
-
-            // Create balances for employees without one.
-            const missingBalances = employees
-                .filter(
-                    (employee) => !existingEmployeeIds.has(employee.id)
-                )
-                .map((employee) => ({
-                    employee_id: employee.id,
-                    leave_type_id: id,
-                    entitled_days: newEntitlement,
-                    used_days: 0,
-                }));
-
-            if (missingBalances.length > 0) {
-                await tx.leaveBalance.createMany({
-                    data: missingBalances,
-                    skipDuplicates: true,
+            if (delta !== 0) {
+                await tx.leaveBalance.updateMany({
+                    where: { leave_type_id: id, year },
+                    data: { entitled_days: { increment: delta } },
                 });
             }
         }
+
+        // 8. Newly eligible people get a balance; untouched balances of people who
+        //    no longer qualify are removed (used or booked ones are kept).
+        await syncLeaveBalances(tx, { leaveTypeIds: [id] });
 
         return updatedLeaveType;
     });
@@ -359,14 +319,40 @@ export const getLeaveTypes = async (id: string, user: { id: string; role: string
 
 }
 
-export const getAllLeaveTypes = async () => {
-    const leaveTypes = await prisma.leaveType.findMany({
-        orderBy: {
-            name: "asc",
-        }
-    })
+/**
+ * Every leave type, with `eligible` saying whether the caller qualifies today.
+ * Admin/HR also get `eligible_count` per type and a summary of missing details
+ * (no gender or hire date) that keep people out of limited leave types.
+ */
+export const getAllLeaveTypes = async (user: { id: string; role: string }) => {
+    const isStaff = user.role === "admin" || user.role === "hr";
+    const today = leaveToday();
 
-    return leaveTypes
+    const [leaveTypes, people] = await Promise.all([
+        prisma.leaveType.findMany({ orderBy: { name: "asc" } }),
+        prisma.employee.findMany({
+            where: isStaff ? activeEmployeeWhere : { id: user.id },
+            select: eligibilityPersonSelect,
+        }),
+    ]);
+
+    const me = people.find((person) => person.id === user.id);
+
+    const data = leaveTypes.map((type) => ({
+        ...type,
+        eligible: me ? isEligible(me, type, today) : false,
+        ...(isStaff && { eligible_count: people.filter((person) => isEligible(person, type, today)).length }),
+    }));
+
+    const summary = isStaff
+        ? {
+              active_employees: people.length,
+              missing_gender: people.filter((person) => !person.gender).length,
+              missing_hire_date: people.filter((person) => !person.hire_date).length,
+          }
+        : undefined;
+
+    return { data, summary };
 }
 
 export const getMyLeaveBalance = async (userId: string) => {
@@ -390,10 +376,12 @@ export const getMyLeaveBalance = async (userId: string) => {
     const balances = await prisma.leaveBalance.findMany({
         where: {
             employee_id: userId,
+            year: leaveYearOf(leaveToday()),
         },
         include: {
             leaveType: true,
         },
+        orderBy: { leaveType: { name: "asc" } },
     });
 
     const employee = await prisma.employee.findUnique({
@@ -442,6 +430,8 @@ export const getMyLeaveBalance = async (userId: string) => {
             leaveType: {
                 id: balance.leaveType.id,
                 name: balance.leaveType.name,
+                is_paid: balance.leaveType.is_paid ?? true,
+                requires_document: balance.leaveType.requires_document ?? false,
             },
             allocated,
             used,
@@ -462,9 +452,10 @@ export const getTeamLeaveBalances = async (userId: string) => {
     const balances = await prisma.leaveBalance.findMany({
 
         where: {
+            year: leaveYearOf(leaveToday()),
             employee: {
                 manager_id: userId,
-                status: "active",
+                ...activeEmployeeWhere,
             },
         },
         include: {
@@ -483,14 +474,6 @@ export const getTeamLeaveBalances = async (userId: string) => {
             },
         },
     });
-
-    if (balances.length === 0) {
-        throw new AppError(
-            "Leave balance not found",
-            404,
-            "LEAVE_BALANCE_NOT_FOUND"
-        );
-    }
 
     const employees = new Map<
         string,
@@ -579,9 +562,10 @@ export const getAllLeaveBalances = async ({
     search,
     departmentId,
     leaveTypeId,
+    managerId,
     page = 1,
     limit = 7,
-}: LeaveBalanceFilters) => {
+}: LeaveBalanceFilters & { managerId?: string }) => {
     page = Math.max(1, Math.floor(Number(page) || 1));
     limit = Math.min(100, Math.max(1, Math.floor(Number(limit) || 7)));
 
@@ -589,8 +573,11 @@ export const getAllLeaveBalances = async ({
 
     const balances = await prisma.leaveBalance.findMany({
         where: {
+            year: leaveYearOf(leaveToday()),
             employee: {
-                status: "active",
+                ...activeEmployeeWhere,
+                // Managers see only their direct reports.
+                ...(managerId && { manager_id: managerId }),
 
                 ...(search && {
                     OR: [
@@ -668,7 +655,17 @@ export const getAllLeaveBalances = async ({
                 }[];
             };
             total_used: number;
+            total_entitled: number;
+            total_pending: number;
             leave_types_used: string[];
+            balances: {
+                leave_type_id: string;
+                name: string;
+                entitled: number;
+                used: number;
+                pending: number;
+                remaining: number;
+            }[];
         }
     >();
 
@@ -679,15 +676,30 @@ export const getAllLeaveBalances = async ({
             employees.set(employeeId, {
                 employee: balance.employee,
                 total_used: 0,
+                total_entitled: 0,
+                total_pending: 0,
                 leave_types_used: [],
+                balances: [],
             });
         }
 
         const employee = employees.get(employeeId)!;
 
-        const usedDays = Number(balance.used_days);
+        const usedDays = Number(balance.used_days ?? 0);
+        const entitledDays = Number(balance.entitled_days);
+        const pendingDays = Number(balance.pending_days ?? 0);
 
         employee.total_used += usedDays;
+        employee.total_entitled += entitledDays;
+        employee.total_pending += pendingDays;
+        employee.balances.push({
+            leave_type_id: balance.leaveType.id,
+            name: balance.leaveType.name,
+            entitled: entitledDays,
+            used: usedDays,
+            pending: pendingDays,
+            remaining: Math.max(entitledDays - usedDays - pendingDays, 0),
+        });
 
         if (
             usedDays > 0 &&
@@ -714,8 +726,12 @@ export const getAllLeaveBalances = async ({
                 avatar_url: await getAvatarUrl(item.employee.avatar_url),
             },
             total_used: item.total_used,
+            total_entitled: item.total_entitled,
+            total_pending: item.total_pending,
+            total_remaining: Math.max(item.total_entitled - item.total_used - item.total_pending, 0),
             active_types_used: item.leave_types_used.length,
             leave_types_used: item.leave_types_used,
+            balances: item.balances.sort((a, b) => a.name.localeCompare(b.name)),
         }))
     );
 
@@ -732,11 +748,15 @@ export const getAllLeaveBalances = async ({
     };
 };
 
-export const getEmployeeLeaveBalance = async (employeeId: string) => {
+export const getEmployeeLeaveBalance = async (employeeId: string, user: { id: string; role: string }) => {
+    await assertCanAccessEmployee(user, employeeId);
+
     const balances = await prisma.leaveBalance.findMany({
         where: {
             employee_id: employeeId,
+            year: leaveYearOf(leaveToday()),
         },
+        orderBy: { leaveType: { name: "asc" } },
         include: {
             leaveType: true,
             employee: {
@@ -818,7 +838,8 @@ export const getLeaveRequests = async ({
         employee_id = user.id;
     }
 
-    if (isManager && employee_id) {
+    // Managers may list their own requests or a direct report's.
+    if (isManager && employee_id && employee_id !== user.id) {
         const employee = await prisma.employee.findUnique({
             where: { id: employee_id },
             select: {
@@ -876,6 +897,19 @@ export const getLeaveRequests = async ({
         }),
     };
 
+    // Everything except the status filter: used for the per-status counts.
+    const scopeWhere: Prisma.LeaveRequestWhereInput = {
+        ...(effectiveEmployeeId && {
+            employee_id: effectiveEmployeeId,
+        }),
+        ...(leave_type_id && {
+            leave_type_id,
+        }),
+        ...(Object.keys(employeeFilter).length > 0 && {
+            employee: employeeFilter,
+        }),
+    };
+
     const whereClause: Prisma.LeaveRequestWhereInput = {
         ...(status && { status }),
 
@@ -892,7 +926,7 @@ export const getLeaveRequests = async ({
         }),
     };
 
-    const [leaveRequests, total] = await prisma.$transaction([
+    const [leaveRequests, total, byStatus] = await prisma.$transaction([
         prisma.leaveRequest.findMany({
             where: whereClause,
             skip,
@@ -907,6 +941,7 @@ export const getLeaveRequests = async ({
                 status: true,
                 approved_at: true,
                 created_at: true,
+                rejection_reason: true,
 
                 employee: {
                     select: {
@@ -915,6 +950,7 @@ export const getLeaveRequests = async ({
                         last_name: true,
                         email: true,
                         avatar_url: true,
+                        job_title: true,
                     },
                 },
 
@@ -934,7 +970,26 @@ export const getLeaveRequests = async ({
         prisma.leaveRequest.count({
             where: whereClause,
         }),
+
+        prisma.leaveRequest.groupBy({
+            by: ["status"],
+            where: scopeWhere,
+            orderBy: { status: "asc" },
+            _count: { _all: true },
+        }),
     ]);
+
+    const statusCount = (value: string) => {
+        const row = byStatus.find((item) => item.status === value);
+        return row && typeof row._count === "object" ? row._count._all ?? 0 : 0;
+    };
+    const counts = {
+        all: byStatus.reduce((sum, row) => sum + (typeof row._count === "object" ? row._count._all ?? 0 : 0), 0),
+        pending: statusCount("pending"),
+        approved: statusCount("approved"),
+        rejected: statusCount("rejected"),
+        cancelled: statusCount("cancelled"),
+    };
 
     const data = await Promise.all(
         leaveRequests.map(async (request) => ({
@@ -946,12 +1001,14 @@ export const getLeaveRequests = async ({
             status: request.status,
             approved_at: request.approved_at,
             created_at: request.created_at,
+            rejection_reason: request.rejection_reason,
 
             employee: {
                 id: request.employee.id,
                 first_name: request.employee.first_name,
                 last_name: request.employee.last_name,
                 email: request.employee.email,
+                job_title: request.employee.job_title,
                 avatar_url: await getAvatarUrl(request.employee.avatar_url),
             },
 
@@ -966,6 +1023,7 @@ export const getLeaveRequests = async ({
 
     return {
         data,
+        counts,
         pagination: {
             page,
             limit,
@@ -1073,33 +1131,8 @@ export const getLeaveRequestById = async (
 };
 export const seedLeaveBalance = async (tx: Prisma.TransactionClient, employeeId: string) => {
 
-    const currentYear = new Date().getFullYear();
-
-    const leaveTypes = await tx.leaveType.findMany({
-        select: {
-            id: true,
-            default_days_per_year: true,
-        },
-    });
-
-    for (const leaveType of leaveTypes) {
-        await tx.leaveBalance.upsert({
-            where: {
-                employee_id_leave_type_id_year: {
-                    employee_id: employeeId,
-                    leave_type_id: leaveType.id,
-                    year: currentYear
-                },
-            },
-            update: {},
-            create: {
-                employee_id: employeeId,
-                leave_type_id: leaveType.id,
-                year: currentYear,
-                entitled_days: leaveType.default_days_per_year ?? 0,
-            },
-        });
-    }
+    // This year's balances for the leave types the new employee qualifies for.
+    await syncLeaveBalances(tx, { employeeIds: [employeeId] });
 };
 
 
@@ -1124,7 +1157,7 @@ const getLeaveReviewerIds = async (employeeId: string, managerId: string | null)
     managerId ? [managerId] : getHrRecipientIds(employeeId);
 
 /** Where an employee manages their own leave (/my-leave is the employee-role page). */
-const ownLeaveLink = (role: string) => (role === "employee" ? "/my-leave" : "/leave");
+const ownLeaveLink = (role: string) => (role === "employee" ? "/my-leave" : "/leave?tab=my-leave");
 
 const notifyLeaveSubmitted = async (request: { id: string; employee_id: string; start_date: Date; end_date: Date; total_days: unknown; leaveType: { name: string } }) => {
     const employee = await prisma.employee.findUnique({
@@ -1139,7 +1172,7 @@ const notifyLeaveSubmitted = async (request: { id: string; employee_id: string; 
         type: "LEAVE",
         title: "New leave request",
         message: `${employee.first_name} ${employee.last_name} requested ${dayCount(request.total_days)} of ${request.leaveType.name} (${formatLeaveRange(request.start_date, request.end_date)}).`,
-        link: "/leave",
+        link: "/leave?tab=requests",
     });
 };
 
@@ -1147,153 +1180,127 @@ export const submitLeaveRequests = async (
     employeeId: string,
     data: SubmitLeaveRequestType
 ) => {
+    const startDate = data.start_date;
+    const endDate = data.end_date;
+
+    if (endDate < startDate) {
+        throw new AppError("The end date can't be before the start date.", 400, "INVALID_DATE_RANGE");
+    }
+
+    const year = leaveYearOf(startDate);
+    if (leaveYearOf(endDate) !== year) {
+        throw new AppError(
+            "Leave can't run across two calendar years. Split it into one request per year.",
+            400,
+            "SPANS_TWO_YEARS"
+        );
+    }
+
+    const totalDays = countWorkingDays(startDate, endDate);
+    if (totalDays === 0) {
+        throw new AppError("Those dates fall on a weekend. Choose at least one working day.", 400, "NO_WORKING_DAYS");
+    }
+
     const created = await prisma.$transaction(async (tx) => {
-
-        const totalDays = calculateWorkingDays({
-            startDate: data.start_date,
-            endDate: data.end_date,
-        });
-
-        const currentYear = new Date().getFullYear();
-
         const leaveType = await tx.leaveType.findUnique({
-            where: {
-                id: data.leave_type_id,
-            },
+            where: { id: data.leave_type_id },
             select: {
                 id: true,
                 name: true,
                 requires_document: true,
                 requires_balance: true,
+                eligible_genders: true,
+                eligible_employment_types: true,
+                min_service_months: true,
             },
         });
 
         if (!leaveType) {
-            throw new AppError(
-                "Leave type not found",
-                404,
-                "LEAVE_TYPE_NOT_FOUND"
-            );
+            throw new AppError("Leave type not found", 404, "LEAVE_TYPE_NOT_FOUND");
         }
 
-        // Check if supporting document is required
-        if (leaveType.requires_document && !data.document_url) {
+        const person = await tx.employee.findUnique({
+            where: { id: employeeId },
+            select: eligibilityPersonSelect,
+        });
+        if (!person) {
+            throw new AppError("Employee not found", 404, "EMPLOYEE_NOT_FOUND");
+        }
+
+        // Judged on the first day of the leave, so someone can book leave they will
+        // qualify for by then.
+        const problem = eligibilityProblem(person, leaveType, startDate);
+        if (problem) {
+            throw new AppError(problem, 403, "NOT_ELIGIBLE");
+        }
+
+        // Attachments aren't supported on leave requests yet, so a type that demands
+        // one can't be booked online.
+        if (leaveType.requires_document) {
             throw new AppError(
-                `${leaveType.name} requires a supporting document`,
+                `${leaveType.name} needs a supporting document. Please contact HR to book it.`,
                 400,
                 "DOCUMENT_REQUIRED"
             );
         }
 
-        // Only leave types that require a balance
-        // should check and reserve leave days.
-        if (leaveType.requires_balance) {
-            const balance = await tx.leaveBalance.findUnique({
-                where: {
-                    employee_id_leave_type_id_year: {
-                        employee_id: employeeId,
-                        leave_type_id: data.leave_type_id,
-                        year: currentYear,
-                    },
-                },
-            });
-
-            if (!balance) {
-                throw new AppError(
-                    "Leave balance record not found",
-                    404,
-                    "NO_BALANCE_RECORD"
-                );
-            }
-
-            const remaining =
-                Number(balance.entitled_days) -
-                Number(balance.used_days ?? 0) -
-                Number(balance.pending_days ?? 0);
-
-            if (remaining < totalDays) {
-                throw new AppError(
-                    "Insufficient leave balance",
-                    400,
-                    "INSUFFICIENT_BALANCE"
-                );
-            }
-        }
-
-        // Check for overlapping pending/approved leave
         const overlap = await tx.leaveRequest.findFirst({
             where: {
                 employee_id: employeeId,
-                status: {
-                    in: ["pending", "approved"],
-                },
-                start_date: {
-                    lte: data.end_date,
-                },
-                end_date: {
-                    gte: data.start_date,
-                },
+                status: { in: ["pending", "approved"] },
+                start_date: { lte: endDate },
+                end_date: { gte: startDate },
             },
+            select: { id: true },
         });
 
         if (overlap) {
             throw new AppError(
-                "Leave request overlaps with an existing request",
+                "You already have a pending or approved request for some of these days.",
                 400,
                 "DATE_OVERLAP"
             );
         }
 
-        const request = await tx.leaveRequest.create({
-            data: {
-                employee_id: employeeId,
-                leave_type_id: data.leave_type_id,
-                start_date: data.start_date,
-                end_date: data.end_date,
-                total_days: totalDays,
-                reason: data.reason,
-                document_url: data.document_url,
-                status: "pending",
-            },
-            include: {
-                employee: {
-                    select: {
-                        id: true,
-                        first_name: true,
-                        last_name: true,
-                        email: true,
-                        avatar_url: true,
-                    },
-                },
-                leaveType: {
-                    select: {
-                        id: true,
-                        name: true,
-                    },
-                },
-            },
-        });
-
-        // Only reserve pending days for leave types
-        // that actually consume a leave balance.
         if (leaveType.requires_balance) {
+            const balance = await ensureLeaveBalance(tx, employeeId, leaveType.id, year);
+            if (!balance) {
+                throw new AppError("Leave balance record not found", 404, "NO_BALANCE_RECORD");
+            }
+
+            const remaining =
+                Number(balance.entitled_days) - Number(balance.used_days ?? 0) - Number(balance.pending_days ?? 0);
+
+            if (remaining < totalDays) {
+                throw new AppError(
+                    `Not enough ${leaveType.name} left: you asked for ${dayCount(totalDays)} and have ${dayCount(Math.max(remaining, 0))} available in ${year}.`,
+                    400,
+                    "INSUFFICIENT_BALANCE"
+                );
+            }
+
+            // Reserve the days now; they move to "used" as each day passes.
             await tx.leaveBalance.update({
-                where: {
-                    employee_id_leave_type_id_year: {
-                        employee_id: employeeId,
-                        leave_type_id: data.leave_type_id,
-                        year: currentYear,
-                    },
-                },
-                data: {
-                    pending_days: {
-                        increment: totalDays,
-                    },
-                },
+                where: { id: balance.id },
+                data: { pending_days: { increment: totalDays } },
             });
         }
 
-        return request;
+        return tx.leaveRequest.create({
+            data: {
+                employee_id: employeeId,
+                leave_type_id: leaveType.id,
+                start_date: startDate,
+                end_date: endDate,
+                total_days: totalDays,
+                reason: data.reason,
+                status: "pending",
+            },
+            include: {
+                employee: { select: { id: true, first_name: true, last_name: true, email: true, avatar_url: true } },
+                leaveType: { select: { id: true, name: true } },
+            },
+        });
     });
 
     await notifySafely(() => notifyLeaveSubmitted(created));
@@ -1301,336 +1308,22 @@ export const submitLeaveRequests = async (
     return created;
 };
 
-export const consumeLeaveDay = async (leaveRequestId: string) => {
-    return await prisma.$transaction(async (tx) => {
-        const leaveRequest = await tx.leaveRequest.findUnique({
-            where: {
-                id: leaveRequestId,
-            },
-            include: {
-                leaveType: true,
-            },
-        });
-
-        if (!leaveRequest) {
-            throw new AppError(
-                "Leave request not found",
-                404,
-                "LEAVE_REQUEST_NOT_FOUND"
-            );
-        }
-
-        // Only approved leave can consume days
-        if (leaveRequest.status !== "approved") {
-            return null;
-        }
-
-        // Unpaid/non-balance leave does not consume a balance
-        if (!leaveRequest.leaveType.requires_balance) {
-            return null;
-        }
-
-        const today = DateTime.now().setZone("Africa/Lagos").startOf("day");
-
-        const startDate = DateTime.fromJSDate(leaveRequest.start_date)
-            .setZone("Africa/Lagos")
-            .startOf("day");
-
-        const endDate = DateTime.fromJSDate(leaveRequest.end_date)
-            .setZone("Africa/Lagos")
-            .startOf("day");
-
-
-        // Leave has not started yet
-        if (today < startDate) {
-            return null;
-        }
-
-        // Leave has already ended
-        if (today > endDate) {
-            return null;
-        }
-
-        // Saturday = 6, Sunday = 0
-        const dayOfWeek = today.weekday;
-
-        if (dayOfWeek === 0 || dayOfWeek === 6) {
-            return null;
-        }
-
-        // Prevent consuming the same leave day twice
-        const existingLeaveDay = await tx.leaveDay.findUnique({
-            where: {
-                leave_request_id_date: {
-                    leave_request_id: leaveRequestId,
-                    date: today.toJSDate(),
-                },
-            },
-        });
-
-        if (existingLeaveDay?.consumed) {
-            return null;
-        }
-
-        // Make sure the LeaveDay record exists
-        const leaveDay = existingLeaveDay
-            ? existingLeaveDay
-            : await tx.leaveDay.create({
-                data: {
-                    leave_request_id: leaveRequestId,
-                    date: today.toJSDate(),
-                },
-            });
-
-        // Make sure there is still a reserved day available
-        const balance = await tx.leaveBalance.findUnique({
-            where: {
-                employee_id_leave_type_id_year: {
-                    employee_id: leaveRequest.employee_id,
-                    leave_type_id: leaveRequest.leave_type_id,
-                    year: startDate.year,
-                },
-            },
-        });
-
-        if (!balance) {
-            throw new AppError(
-                "Leave balance record not found",
-                404,
-                "NO_BALANCE_RECORD"
-            );
-        }
-
-        if (Number(balance.pending_days) <= 0) {
-            return null;
-        }
-
-        // Consume exactly ONE day
-        await tx.leaveBalance.update({
-            where: {
-                employee_id_leave_type_id_year: {
-                    employee_id: leaveRequest.employee_id,
-                    leave_type_id: leaveRequest.leave_type_id,
-                    year: startDate.year,
-                },
-            },
-            data: {
-                pending_days: {
-                    decrement: 1,
-                },
-                used_days: {
-                    increment: 1,
-                },
-            },
-        });
-
-        // Mark this particular date as consumed
-        await tx.leaveDay.update({
-            where: {
-                id: leaveDay.id,
-            },
-            data: {
-                consumed: true,
-                consumed_at: new Date(),
-            },
-        });
-
-        return leaveDay;
-    });
-};
-
-export const processActiveLeaves = async () => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const activeLeaves = await prisma.leaveRequest.findMany({
+/** Gives reserved days back to the balance (reject, or cancel before any day was used). */
+const releaseReservedDays = async (
+    tx: Prisma.TransactionClient,
+    request: { employee_id: string; leave_type_id: string; start_date: Date; total_days: Prisma.Decimal },
+    requiresBalance: boolean
+) => {
+    if (!requiresBalance) return;
+    await tx.leaveBalance.updateMany({
         where: {
-            status: "approved",
-
-            start_date: {
-                lte: today,
-            },
-
-            end_date: {
-                gte: today,
-            },
-
-            leaveType: {
-                requires_balance: true,
-            },
+            employee_id: request.employee_id,
+            leave_type_id: request.leave_type_id,
+            year: leaveYearOf(request.start_date),
         },
-
-        select: {
-            id: true,
-            employee_id: true,
-            leave_type_id: true,
-            start_date: true,
-            end_date: true,
-        },
-    });
-
-    const results = [];
-
-    for (const leave of activeLeaves) {
-        const result = await consumeLeaveDay(leave.id);
-
-        results.push({
-            leaveRequestId: leave.id,
-            consumed: Boolean(result),
-        });
-    }
-
-    return results;
-};
-
-
-export const catchUpLeaveDays = async (leaveRequestId: string) => {
-    return await prisma.$transaction(async (tx) => {
-        const leaveRequest = await tx.leaveRequest.findUnique({
-            where: {
-                id: leaveRequestId,
-            },
-            include: {
-                leaveType: true,
-            },
-        });
-
-        if (!leaveRequest) {
-            throw new AppError(
-                "Leave request not found",
-                404,
-                "LEAVE_REQUEST_NOT_FOUND"
-            );
-        }
-
-        // Only approved leave can consume days
-        if (leaveRequest.status !== "approved") {
-            return [];
-        }
-
-        // Leave types that don't require a balance should not consume days
-        if (!leaveRequest.leaveType.requires_balance) {
-            return [];
-        }
-
-        const startDate = DateTime.fromJSDate(leaveRequest.start_date)
-            .setZone("Africa/Lagos")
-            .startOf("day");
-
-        const endDate = DateTime.fromJSDate(leaveRequest.end_date)
-            .setZone("Africa/Lagos")
-            .startOf("day");
-
-        const today = DateTime.now()
-            .setZone("Africa/Lagos")
-            .startOf("day");
-
-        // Never process beyond the leave end date
-        const processUntil = today < endDate ? today : endDate;
-
-        // Leave hasn't started yet
-        if (processUntil < startDate) {
-            return [];
-        }
-
-        const balance = await tx.leaveBalance.findUnique({
-            where: {
-                employee_id_leave_type_id_year: {
-                    employee_id: leaveRequest.employee_id,
-                    leave_type_id: leaveRequest.leave_type_id,
-                    year: startDate.year,
-                },
-            },
-        });
-
-        if (!balance) {
-            throw new AppError(
-                "Leave balance record not found",
-                404,
-                "NO_BALANCE_RECORD"
-            );
-        }
-
-        // Use a normal number only for loop calculations.
-        // Prisma still keeps pending_days/used_days as Decimal.
-        let remainingPendingDays = Number(balance.pending_days);
-
-        const processedDays: string[] = [];
-
-        let currentDate = startDate;
-
-        while (currentDate <= processUntil) {
-            // Skip Saturday and Sunday
-            if (currentDate.weekday !== 6 && currentDate.weekday !== 7) {
-
-                const date = currentDate.toISODate();
-
-                if (date) {
-                    const existingLeaveDay = await tx.leaveDay.findUnique({
-                        where: {
-                            leave_request_id_date: {
-                                leave_request_id: leaveRequestId,
-                                date: new Date(`${date}T00:00:00.000Z`),
-                            },
-                        },
-                    });
-
-                    // Only consume days that haven't already been consumed
-                    if (!existingLeaveDay?.consumed) {
-                        // Nothing left to consume
-                        if (remainingPendingDays <= 0) {
-                            break;
-                        }
-
-                        const leaveDay = existingLeaveDay ? existingLeaveDay
-                            : await tx.leaveDay.create({
-                                data: {
-                                    leave_request_id: leaveRequestId,
-                                    date: new Date(`${date}T00:00:00.000Z`),
-                                },
-                            });
-
-                        await tx.leaveBalance.update({
-                            where: {
-                                employee_id_leave_type_id_year: {
-                                    employee_id: leaveRequest.employee_id,
-                                    leave_type_id:
-                                        leaveRequest.leave_type_id,
-                                    year: startDate.year,
-                                },
-                            },
-                            data: {
-                                pending_days: {
-                                    decrement: 1,
-                                },
-                                used_days: {
-                                    increment: 1,
-                                },
-                            },
-                        });
-
-                        await tx.leaveDay.update({
-                            where: {
-                                id: leaveDay.id,
-                            },
-                            data: {
-                                consumed: true,
-                                consumed_at: new Date(),
-                            },
-                        });
-
-                        // Update local counter for the next iteration
-                        remainingPendingDays -= 1;
-                        processedDays.push(date);
-                    }
-                }
-            }
-            currentDate = currentDate.plus({ days: 1 });
-        }
-        return processedDays;
+        data: { pending_days: { decrement: request.total_days } },
     });
 };
-
 
 export const approveOrRejectRequest = async (
     action: "APPROVE" | "REJECT",
@@ -1641,114 +1334,64 @@ export const approveOrRejectRequest = async (
 ) => {
     const leaveRequest = await prisma.leaveRequest.findUnique({
         where: { id: requestId },
-        include: {
-            employee: true,
-            leaveType: true,
-        },
+        include: { employee: true, leaveType: true },
     });
 
     if (!leaveRequest) {
-        throw new AppError(
-            "Leave request not found",
-            404,
-            "LEAVE_REQUEST_NOT_FOUND"
-        );
-    }
-
-    if (leaveRequest.status !== "pending") {
-        throw new AppError(
-            "Request has already been processed",
-            400,
-            "ALREADY_PROCESSED"
-        );
+        throw new AppError("Leave request not found", 404, "LEAVE_REQUEST_NOT_FOUND");
     }
 
     if (role !== "admin" && role !== "hr" && role !== "manager") {
-        throw new AppError(
-            "You are not allowed to review leave requests",
-            403,
-            "FORBIDDEN"
-        );
+        throw new AppError("You are not allowed to review leave requests", 403, "FORBIDDEN");
     }
 
     // Only admins may review their own leave request; HR and managers need someone else.
     const isSelfReview = leaveRequest.employee_id === managerId;
     if (isSelfReview && role !== "admin") {
-        throw new AppError(
-            "You cannot review your own leave request",
-            403,
-            "FORBIDDEN"
-        );
+        throw new AppError("You cannot review your own leave request", 403, "FORBIDDEN");
     }
 
-    // Managers can only approve/reject requests from their employees
-    if (role === "manager") {
-        if (leaveRequest.employee.manager_id !== managerId) {
-            throw new AppError(
-                "Forbidden",
-                403,
-                "FORBIDDEN"
-            );
-        }
+    // Managers can only approve/reject requests from their direct reports.
+    if (role === "manager" && leaveRequest.employee.manager_id !== managerId) {
+        throw new AppError("Forbidden", 403, "FORBIDDEN");
     }
 
-    const year = leaveRequest.start_date.getFullYear();
+    if (action === "REJECT" && !rejectionReason?.trim()) {
+        throw new AppError("Rejection reason is required", 400, "VALIDATION_ERROR");
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
-        if (action === "APPROVE") {
-            return await tx.leaveRequest.update({
-                where: {
-                    id: requestId,
-                },
-                data: {
-                    status: "approved",
-                    approved_by: managerId,
-                    approved_at: new Date(),
-                },
-            });
+        // Claim the request atomically, so two reviewers acting at once can't both
+        // process it (which would release the reserved days twice).
+        const claimed = await tx.leaveRequest.updateMany({
+            where: { id: requestId, status: "pending" },
+            data:
+                action === "APPROVE"
+                    ? { status: "approved", approved_by: managerId, approved_at: new Date(), updated_at: new Date() }
+                    : {
+                        status: "rejected",
+                        approved_by: managerId,
+                        approved_at: new Date(),
+                        rejection_reason: rejectionReason!.trim(),
+                        updated_at: new Date(),
+                    },
+        });
+
+        if (claimed.count === 0) {
+            throw new AppError("This request has already been reviewed or cancelled.", 409, "ALREADY_PROCESSED");
         }
+
         if (action === "REJECT") {
-
-            if (!rejectionReason) {
-                throw new AppError(
-                    "Rejection reason is required",
-                    400,
-                    "VALIDATION_ERROR"
-                );
-            }
-
-            // pending_days is only incremented on submit for leave types
-            // that require a balance, so only release it for those.
-            if (leaveRequest.leaveType.requires_balance) {
-                await tx.leaveBalance.update({
-                    where: {
-                        employee_id_leave_type_id_year: {
-                            employee_id: leaveRequest.employee_id,
-                            leave_type_id: leaveRequest.leave_type_id,
-                            year,
-                        },
-                    },
-                    data: {
-                        pending_days: {
-                            decrement: leaveRequest.total_days,
-                        },
-                    },
-                });
-            }
-
-            return await tx.leaveRequest.update({
-                where: {
-                    id: requestId,
-                },
-                data: {
-                    status: "rejected",
-                    approved_by: managerId,
-                    approved_at: new Date(),
-                    rejection_reason: rejectionReason,
-                },
-            });
+            await releaseReservedDays(tx, leaveRequest, leaveRequest.leaveType.requires_balance);
         }
+
+        return tx.leaveRequest.findUniqueOrThrow({ where: { id: requestId } });
     });
+
+    // Leave approved after it already started: record the days that have passed.
+    if (action === "APPROVE") {
+        await catchUpLeaveDays(requestId).catch((error) => console.error("Leave catch-up failed:", error));
+    }
 
     // A self-review leaves no second pair of eyes, so let the other admins and HR know.
     if (isSelfReview) {
@@ -1762,7 +1405,7 @@ export const approveOrRejectRequest = async (
                 message: action === "APPROVE"
                     ? `${name} approved their own ${leaveRequest.leaveType.name} for ${range} (${dayCount(leaveRequest.total_days)}).`
                     : `${name} declined their own ${leaveRequest.leaveType.name} request for ${range}.`,
-                link: "/leave",
+                link: "/leave?tab=requests",
             });
         });
         return updated;
@@ -1779,299 +1422,142 @@ export const approveOrRejectRequest = async (
             title: approved ? "Leave approved" : "Leave request declined",
             message: approved
                 ? `Your ${leaveRequest.leaveType.name} request for ${range} (${dayCount(leaveRequest.total_days)}) was approved.`
-                : `Your ${leaveRequest.leaveType.name} request for ${range} was declined. Reason: ${rejectionReason}`,
+                : `Your ${leaveRequest.leaveType.name} request for ${range} was declined. Reason: ${rejectionReason!.trim()}`,
             link: ownLeaveLink(leaveRequest.employee.role),
         });
     });
 
     return updated;
 };
-export const cancelRequest = async (requestId: string, employeeId: string) => {
 
+/**
+ * The employee withdraws their own request: a pending one, or an approved one that
+ * hasn't started yet. The reserved days go back to their balance.
+ */
+export const cancelRequest = async (requestId: string, employeeId: string) => {
     const request = await prisma.leaveRequest.findUnique({
         where: { id: requestId },
-        include: { employee: true, leaveType: { select: { name: true } } }
-    })
+        include: { employee: true, leaveType: { select: { name: true, requires_balance: true } } },
+    });
 
     if (!request) {
-        throw new AppError(
-            "Leave request not found",
-            404,
-            "LEAVE_REQUEST_NOT_FOUND"
-        );
+        throw new AppError("Leave request not found", 404, "LEAVE_REQUEST_NOT_FOUND");
     }
 
     if (request.employee_id !== employeeId) {
-        throw new AppError(
-            "Not allowed to perform this request",
-            403,
-            "FORBIDDEN"
-        );
+        throw new AppError("You can only cancel your own leave requests.", 403, "FORBIDDEN");
     }
 
-    if (request.status !== "pending") {
+    const today = leaveToday();
+    const cancellable =
+        request.status === "pending" || (request.status === "approved" && request.start_date > today);
+
+    if (!cancellable) {
         throw new AppError(
-            "Only pending leave requests can be cancelled.",
+            request.status === "approved"
+                ? "This leave has already started, so it can't be cancelled. Ask HR to adjust it."
+                : "Only pending requests, or approved leave that hasn't started, can be cancelled.",
             400,
             "CANNOT_CANCEL_REQUEST"
         );
     }
 
-    const balanceyear = request.start_date.getFullYear()
+    const wasApproved = request.status === "approved";
 
     const cancelled = await prisma.$transaction(async (tx) => {
-
-        await tx.leaveBalance.update({
-            where: {
-                employee_id_leave_type_id_year: {
-                    employee_id: request.employee_id,
-                    leave_type_id: request.leave_type_id,
-                    year: balanceyear
-                }
-            },
-            data: {
-                pending_days: {
-                    decrement: request.total_days
-                }
-            }
-        })
-
-        const cancelledRequest = await tx.leaveRequest.update({
-
-            where: {
-                id: requestId
-            },
-            data: {
-                status: "cancelled",
-                cancelled_at: new Date(),
-            }
+        const claimed = await tx.leaveRequest.updateMany({
+            where: { id: requestId, status: request.status },
+            data: { status: "cancelled", updated_at: new Date() },
         });
+        if (claimed.count === 0) {
+            throw new AppError("This request changed while you were cancelling it. Refresh and try again.", 409, "ALREADY_PROCESSED");
+        }
 
-        return cancelledRequest
+        await releaseReservedDays(tx, request, request.leaveType.requires_balance);
 
-    })
+        return tx.leaveRequest.findUniqueOrThrow({ where: { id: requestId } });
+    });
 
-    // Let the reviewer know the request no longer needs action.
+    // Let the reviewer know the request no longer needs action (or the approved leave is off).
     await notifySafely(async () => {
         const reviewers = await getLeaveReviewerIds(request.employee_id, request.employee.manager_id);
-        await createNotifications(reviewers, {
+        await createNotifications(reviewers.filter((id) => id !== employeeId), {
             type: "LEAVE",
-            title: "Leave request cancelled",
-            message: `${request.employee.first_name} ${request.employee.last_name} cancelled their ${request.leaveType.name} request for ${formatLeaveRange(request.start_date, request.end_date)}.`,
-            link: "/leave",
+            title: wasApproved ? "Approved leave cancelled" : "Leave request cancelled",
+            message: `${request.employee.first_name} ${request.employee.last_name} cancelled their ${wasApproved ? "approved " : ""}${request.leaveType.name} for ${formatLeaveRange(request.start_date, request.end_date)}.`,
+            link: "/leave?tab=requests",
         });
     });
 
     return cancelled;
-}
+};
 
+/* ---------- Overview ---------- */
 
-export const getAdminLeaveStats = async () => {
-    const today = new Date();
+const UPCOMING_DAYS = 30;
 
-    const [
-        totalRequests,
-        pendingRequests,
-        approvedLeaves,
-        currentlyOnLeave,
-    ] = await Promise.all([
-        prisma.leaveRequest.count(),
+/** Which requests a user may see in overviews: admin/HR all, managers their direct reports, others their own. */
+const visibleRequestsWhere = (user: { id: string; role: string }): Prisma.LeaveRequestWhereInput => {
+    if (user.role === "admin" || user.role === "hr") return {};
+    if (user.role === "manager") return { employee: { manager_id: user.id } };
+    return { employee_id: user.id };
+};
 
+export const getLeaveStatsFor = async (user: { id: string; role: string }) => {
+    const scope = visibleRequestsWhere(user);
+    const today = leaveToday();
+    const year = today.getUTCFullYear();
+    const yearStart = new Date(Date.UTC(year, 0, 1));
+
+    const [byStatus, currentlyOnLeave, upcoming, daysTakenThisYear] = await Promise.all([
+        prisma.leaveRequest.groupBy({ by: ["status"], where: scope, _count: { _all: true } }),
         prisma.leaveRequest.count({
-            where: {
-                status: "pending",
-            },
+            where: { ...scope, status: "approved", start_date: { lte: today }, end_date: { gte: today } },
         }),
-
         prisma.leaveRequest.count({
-            where: {
-                status: "approved",
-            },
+            where: { ...scope, status: "approved", start_date: { gt: today, lte: addDays(today, UPCOMING_DAYS) } },
         }),
-
-        prisma.leaveRequest.count({
-            where: {
-                status: "approved",
-                start_date: {
-                    lte: today,
-                },
-                end_date: {
-                    gte: today,
-                },
-            },
+        prisma.leaveRequest.aggregate({
+            where: { ...scope, status: "approved", start_date: { gte: yearStart, lte: today } },
+            _sum: { total_days: true },
         }),
     ]);
 
-    return {
-        totalRequests,
-        pendingRequests,
-        approvedLeaves,
-        currentlyOnLeave,
-    };
-};
-
-export const getManagerLeaveStats = async (managerId: string) => {
-
-    const today = new Date();
-
-    const employeeFilter = {
-        employee: {
-            departments: {
-                some: {
-                    department: {
-                        manager_id: managerId,
-                    },
-                },
-            },
-        },
-    };
-
-    const [
-        totalRequests,
-        pendingRequests,
-        approvedRequests,
-        currentlyOnLeave,
-    ] = await Promise.all([
-        prisma.leaveRequest.count({
-            where: employeeFilter,
-        }),
-
-        prisma.leaveRequest.count({
-            where: {
-                status: "pending",
-                ...employeeFilter,
-            },
-        }),
-
-        prisma.leaveRequest.count({
-            where: {
-                status: "approved",
-                ...employeeFilter,
-            },
-        }),
-
-        prisma.leaveRequest.count({
-            where: {
-                status: "approved",
-                start_date: {
-                    lte: today,
-                },
-                end_date: {
-                    gte: today,
-                },
-                ...employeeFilter,
-            },
-        }),
-    ]);
+    const count = (status: string) => byStatus.find((row) => row.status === status)?._count._all ?? 0;
+    const totalRequests = byStatus.reduce((sum, row) => sum + row._count._all, 0);
 
     return {
         totalRequests,
-        pendingRequests,
-        approvedRequests,
+        pendingRequests: count("pending"),
+        approvedLeaves: count("approved"),
+        // Kept for older clients (the manager stats used this name).
+        approvedRequests: count("approved"),
+        rejectedLeaves: count("rejected"),
+        cancelledRequests: count("cancelled"),
         currentlyOnLeave,
+        upcomingLeaves: upcoming,
+        daysTakenThisYear: Number(daysTakenThisYear._sum.total_days ?? 0),
     };
 };
 
+export const getAdminLeaveStats = () => getLeaveStatsFor({ id: "", role: "admin" });
+export const getManagerLeaveStats = (managerId: string) => getLeaveStatsFor({ id: managerId, role: "manager" });
+export const getEmployeeLeaveStats = (employeeId: string) => getLeaveStatsFor({ id: employeeId, role: "employee" });
 
-export const getEmployeeLeaveStats = async (employeeId: string) => {
-    const today = new Date();
+/**
+ * Approved leave that is happening today, plus (with `days`) leave starting within
+ * that many days. Each item says whether it is happening now.
+ */
+export const getCurrentlyOnLeave = async (user: User, days = 0) => {
+    const today = leaveToday();
+    const horizon = addDays(today, Math.min(Math.max(days, 0), 90));
 
-    const [
-        totalRequests,
-        pendingRequests,
-        approvedLeaves,
-        rejectedLeaves,
-        currentlyOnLeave,
-    ] = await Promise.all([
-        prisma.leaveRequest.count({
-            where: {
-                employee_id: employeeId,
-            },
-        }),
-
-        prisma.leaveRequest.count({
-            where: {
-                employee_id: employeeId,
-                status: "pending",
-            },
-        }),
-
-        prisma.leaveRequest.count({
-            where: {
-                employee_id: employeeId,
-                status: "approved",
-            },
-        }),
-
-        prisma.leaveRequest.count({
-            where: {
-                employee_id: employeeId,
-                status: "rejected",
-            },
-        }),
-
-        prisma.leaveRequest.count({
-            where: {
-                employee_id: employeeId,
-                status: "approved",
-                start_date: {
-                    lte: today,
-                },
-                end_date: {
-                    gte: today,
-                },
-            },
-        }),
-    ]);
-
-    return {
-        totalRequests,
-        pendingRequests,
-        approvedLeaves,
-        rejectedLeaves,
-        currentlyOnLeave,
-    };
-};
-
-export const getCurrentlyOnLeave = async (user: User) => {
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const thirtyDaysFromNow = new Date(today);
-    thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
-
-
-
-    let roleFilter = {};
-
-    if (user.role === "admin" || user.role === "hr") {
-        roleFilter = {};
-    } else if (user.role === "manager") {
-        roleFilter = {
-            employee: {
-                department: {
-                    manager_id: user.id,
-                },
-            },
-        };
-    } else if (user.role === "employee") {
-        roleFilter = {
-            employee: {
-                id: user.id,
-            },
-        };
-    }
-
-    const currentlyOnLeave = await prisma.leaveRequest.findMany({
+    const leaves = await prisma.leaveRequest.findMany({
         where: {
+            ...visibleRequestsWhere(user),
             status: "approved",
-            start_date: {
-                lte: today,
-            },
-            end_date: {
-                gte: today,
-            },
+            start_date: { lte: horizon },
+            end_date: { gte: today },
         },
         select: {
             id: true,
@@ -2079,68 +1565,26 @@ export const getCurrentlyOnLeave = async (user: User) => {
             end_date: true,
             total_days: true,
             status: true,
-            employee: {
-                select: {
-                    id: true,
-                    first_name: true,
-                    last_name: true,
-                    avatar_url: true,
-                },
-            },
-            leaveType: {
-                select: {
-                    id: true,
-                    name: true,
-                },
-            },
+            employee: { select: { id: true, first_name: true, last_name: true, avatar_url: true, job_title: true } },
+            leaveType: { select: { id: true, name: true } },
         },
-        orderBy: {
-            end_date: "asc",
-        },
-        take: 20,
+        orderBy: [{ start_date: "asc" }, { end_date: "asc" }],
+        take: 50,
     });
 
-    const OnLeave = await Promise.all(
-        currentlyOnLeave.map(async (leave) => ({
+    return Promise.all(
+        leaves.map(async (leave) => ({
             ...leave,
             total_days: Number(leave.total_days),
-            employee: {
-                ...leave.employee,
-                avatar_url: await getAvatarUrl(leave.employee.avatar_url),
-            },
+            is_current: leave.start_date <= today,
+            employee: { ...leave.employee, avatar_url: await getAvatarUrl(leave.employee.avatar_url) },
         }))
     );
-
-    return OnLeave;
-
-
 };
 
 export const getRecentLeaveRequest = async (user: User) => {
-    let roleFilter = {};
-
-    if (user.role === "admin" || user.role === "hr") {
-        roleFilter = {};
-    } else if (user.role === "manager") {
-        roleFilter = {
-            employee: {
-                department: {
-                    manager_id: user.id,
-                },
-            },
-        };
-    } else if (user.role === "employee") {
-        roleFilter = {
-            employee: {
-                id: user.id,
-            },
-        };
-    }
-
     const recentRequests = await prisma.leaveRequest.findMany({
-        where: {
-            ...roleFilter,
-        },
+        where: visibleRequestsWhere(user),
         select: {
             id: true,
             start_date: true,
@@ -2148,39 +1592,18 @@ export const getRecentLeaveRequest = async (user: User) => {
             total_days: true,
             status: true,
             created_at: true,
-
-            employee: {
-                select: {
-                    id: true,
-                    first_name: true,
-                    last_name: true,
-                    avatar_url: true,
-                },
-            },
-
-            leaveType: {
-                select: {
-                    id: true,
-                    name: true,
-                },
-            },
+            employee: { select: { id: true, first_name: true, last_name: true, avatar_url: true } },
+            leaveType: { select: { id: true, name: true } },
         },
-        orderBy: {
-            created_at: "desc",
-        },
-        take: 5,
+        orderBy: { created_at: "desc" },
+        take: 6,
     });
 
-    const formattedRequests = await Promise.all(
+    return Promise.all(
         recentRequests.map(async (request) => ({
             ...request,
             total_days: Number(request.total_days),
-            employee: {
-                ...request.employee,
-                avatar_url: await getAvatarUrl(request.employee.avatar_url),
-            },
+            employee: { ...request.employee, avatar_url: await getAvatarUrl(request.employee.avatar_url) },
         }))
     );
-
-    return formattedRequests;
 };

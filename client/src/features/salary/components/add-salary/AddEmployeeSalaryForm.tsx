@@ -9,10 +9,12 @@ import {
     Check,
     ChevronsUpDown,
     Loader2,
-    Plus,
-    Pencil,
-    Trash2,
+    ArrowLeft,
+    ArrowRight,
+    UserRound,
 } from "lucide-react";
+import PersonAvatar from "@/components/common/PersonAvatar";
+import { EarningsStep, Field, FormSteps, MoneyInput, PayPreview, PersonCard, type EarningRow } from "../shared/SalaryFormParts";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -161,6 +163,7 @@ type EarningDraft = {
 
 interface AddEmployeeSalaryFormProps {
     onSuccess: () => void;
+    onCancel: () => void;
     employee?: EmployeeWithSalary;
 }
 
@@ -188,6 +191,7 @@ const formatCurrency = (amount: number) =>
 
 const AddEmployeeSalaryForm = ({
     onSuccess,
+    onCancel,
     employee,
 }: AddEmployeeSalaryFormProps) => {
     const createSalaryMutation = useCreateEmployeeSalary();
@@ -200,19 +204,7 @@ const AddEmployeeSalaryForm = ({
     const [employeeSearch, setEmployeeSearch] = useState("");
     const [employeePage, setEmployeePage] = useState(1);
 
-    const [selectedEmployee, setSelectedEmployee] = useState<{
-        employeeId: string;
-        employeeName: string;
-        employeeCode: string | null;
-    } | null>(() =>
-        employee
-            ? {
-                employeeId: employee.employeeId,
-                employeeName: employee.employeeName,
-                employeeCode: employee.employeeCode,
-            }
-            : null
-    );
+    const [selectedEmployee, setSelectedEmployee] = useState<EmployeeWithSalary | null>(employee ?? null);
 
     // Date picker
     const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -249,15 +241,16 @@ const AddEmployeeSalaryForm = ({
         control,
         handleSubmit,
         trigger,
+        setError,
         formState: { errors },
         reset,
     } = useForm<SalaryFormInput, unknown, SalaryFormValues>({
         resolver: zodResolver(salaryFormSchema),
         defaultValues: {
             employeeId: employee?.employeeId ?? "",
-            annualBaseSalary: 0,
+            annualBaseSalary: "",
             effectiveDate: format(new Date(), "yyyy-MM-dd"),
-            paye: 0,
+            paye: "",
             additionalEarnings: [],
         },
     });
@@ -276,7 +269,8 @@ const AddEmployeeSalaryForm = ({
     const additionalEarnings = useWatch({ control, name: "additionalEarnings" });
     const annualBaseSalary = Number(
         useWatch({ control, name: "annualBaseSalary" }) ?? 0
-    );
+    ) || 0;
+    const payeValue = Number(useWatch({ control, name: "paye" }) ?? 0) || 0;
 
     // Employee selection
     const handleEmployeeSelect = (
@@ -285,11 +279,7 @@ const AddEmployeeSalaryForm = ({
     ) => {
         onChange(selected.employeeId);
 
-        setSelectedEmployee({
-            employeeId: selected.employeeId,
-            employeeName: selected.employeeName,
-            employeeCode: selected.employeeCode,
-        });
+        setSelectedEmployee(selected);
 
         setEmployeeOpen(false);
         setEmployeeSearch("");
@@ -389,9 +379,12 @@ const AddEmployeeSalaryForm = ({
             "paye",
         ]);
 
-        if (isValid) {
-            setCurrentStep(2);
+        if (!isValid) return;
+        if (payeValue > annualBaseSalary / 12) {
+            setError("paye", { message: "PAYE can't be more than the monthly gross." });
+            return;
         }
+        setCurrentStep(2);
     };
 
     // Return to Step 1
@@ -492,508 +485,180 @@ const AddEmployeeSalaryForm = ({
             <form
                 onSubmit={(event) => {
                     event.preventDefault();
-
                     if (currentStep === 1) {
                         void handleContinue();
                         return;
                     }
-
                     void handleSubmit(onSubmit)(event);
                 }}
-                className="space-y-4"
+                className="flex min-h-0 flex-1 flex-col"
             >
-                {/* Compact wizard progress */}
-                <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <span
-                                className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold text-white"
-                                style={{ backgroundColor: VAAD_BLUE }}
-                            >
-                                {currentStep}
-                            </span>
+                <DialogBody className="space-y-5">
+                    <FormSteps step={currentStep} labels={["Pay details", "Extra earnings"]} />
 
-                            <span className="text-sm font-semibold text-gray-900">
-                                {currentStep === 1
-                                    ? "Salary Details"
-                                    : "Additional Earnings"}
-                            </span>
-                        </div>
-
-                        <span className="text-xs text-gray-500">
-                            Step {currentStep} of 2
-                        </span>
-                    </div>
-
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-gray-100">
-                        <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                                width: currentStep === 1 ? "50%" : "100%",
-                                backgroundColor: VAAD_BLUE,
-                            }}
-                        />
-                    </div>
-                </div>
-
-                {currentStep === 1 && (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        {/* Employee */}
-                        <div className="space-y-2">
-                            <Label htmlFor="employeeId">Employee</Label>
-
-                            <Controller
-                                name="employeeId"
-                                control={control}
-                                render={({ field }) => (
-                                    <Popover
-                                        open={employeeOpen}
-                                        onOpenChange={setEmployeeOpen}
-                                    >
-                                        <PopoverTrigger asChild>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                role="combobox"
-                                                disabled={!!employee}
-                                                aria-expanded={employeeOpen}
-                                                className={cn(
-                                                    "w-full justify-between border-gray-200 bg-white font-normal shadow-none hover:bg-gray-50",
-                                                    !field.value &&
-                                                    "text-muted-foreground"
-                                                )}
-                                            >
-                                                <span className="truncate">
-                                                    {selectedEmployee?.employeeName ??
-                                                        "Select employee"}
-                                                </span>
-
-                                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                            </Button>
-                                        </PopoverTrigger>
-
-                                        <PopoverContent
-                                            align="start"
-                                            className="w-[--radix-popover-trigger-width] border border-gray-200 bg-white p-0 shadow-lg"
-                                        >
-                                            <Command shouldFilter={false}>
-                                                <CommandInput
-                                                    placeholder="Search employee..."
-                                                    value={employeeSearch}
-                                                    onValueChange={(value) => {
-                                                        setEmployeeSearch(value);
-                                                        setEmployeePage(1);
-                                                    }}
-                                                />
-
-                                                <CommandList>
-                                                    {isLoadingEmployees ||
-                                                        isFetchingEmployees ? (
-                                                        <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-                                                            <Loader2 className="h-4 w-4 animate-spin" />
-                                                            Searching employees...
-                                                        </div>
-                                                    ) : isEmployeesError ? (
-                                                        <div className="py-6 text-center text-sm text-destructive">
-                                                            Failed to load employees.
-                                                        </div>
-                                                    ) : (
-                                                        <>
-                                                            <CommandEmpty>
-                                                                No eligible employees
-                                                                found.
-                                                            </CommandEmpty>
-
-                                                            <CommandGroup heading="Employees">
-                                                                {employees.map(
-                                                                    (item) => (
-                                                                        <CommandItem
-                                                                            key={
-                                                                                item.employeeId
-                                                                            }
-                                                                            value={
-                                                                                item.employeeId
-                                                                            }
-                                                                            onSelect={() =>
-                                                                                handleEmployeeSelect(
-                                                                                    item,
-                                                                                    field.onChange
-                                                                                )
-                                                                            }
-                                                                            className="cursor-pointer"
-                                                                        >
-                                                                            <div className="flex min-w-0 flex-1 flex-col">
-                                                                                <span className="truncate font-medium">
-                                                                                    {
-                                                                                        item.employeeName
-                                                                                    }
+                    {currentStep === 1 && (
+                        <div className="space-y-4">
+                            <Field label="Employee" htmlFor="employeeId" error={errors.employeeId?.message}>
+                                {employee ? (
+                                    <PersonCard person={employee} />
+                                ) : (
+                                    <Controller
+                                        name="employeeId"
+                                        control={control}
+                                        render={({ field }) => (
+                                            <Popover open={employeeOpen} onOpenChange={setEmployeeOpen}>
+                                                <PopoverTrigger asChild>
+                                                    <button
+                                                        id="employeeId"
+                                                        type="button"
+                                                        role="combobox"
+                                                        aria-expanded={employeeOpen}
+                                                        className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition hover:border-slate-300 focus-visible:border-[#1078A9] focus-visible:ring-2 focus-visible:ring-[#1078A9]/15 focus-visible:outline-none"
+                                                    >
+                                                        {selectedEmployee ? (
+                                                            <>
+                                                                <PersonAvatar firstName={selectedEmployee.firstName} lastName={selectedEmployee.lastName} avatarUrl={selectedEmployee.avatarUrl} size="sm" />
+                                                                <span className="min-w-0 flex-1">
+                                                                    <span className="block truncate text-sm font-medium text-slate-900">{selectedEmployee.employeeName}</span>
+                                                                    <span className="block truncate text-xs text-slate-500">{selectedEmployee.jobTitle ?? selectedEmployee.employeeCode ?? "No job title"}</span>
+                                                                </span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <span className="flex size-8 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                                                                    <UserRound className="size-4" />
+                                                                </span>
+                                                                <span className="flex-1 text-sm text-slate-500">Choose a person without a salary</span>
+                                                            </>
+                                                        )}
+                                                        <ChevronsUpDown className="size-4 shrink-0 text-slate-400" />
+                                                    </button>
+                                                </PopoverTrigger>
+                                                <PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
+                                                    <Command shouldFilter={false}>
+                                                        <CommandInput
+                                                            placeholder="Search people…"
+                                                            value={employeeSearch}
+                                                            onValueChange={(value) => {
+                                                                setEmployeeSearch(value);
+                                                                setEmployeePage(1);
+                                                            }}
+                                                        />
+                                                        <CommandList>
+                                                            {isLoadingEmployees || isFetchingEmployees ? (
+                                                                <div className="flex items-center justify-center gap-2 py-6 text-sm text-slate-500">
+                                                                    <Loader2 className="size-4 animate-spin" /> Searching…
+                                                                </div>
+                                                            ) : isEmployeesError ? (
+                                                                <div className="py-6 text-center text-sm text-destructive">Couldn't load people.</div>
+                                                            ) : (
+                                                                <>
+                                                                    <CommandEmpty>Everyone already has a salary.</CommandEmpty>
+                                                                    <CommandGroup>
+                                                                        {employees.map((item) => (
+                                                                            <CommandItem key={item.employeeId} value={item.employeeId} onSelect={() => handleEmployeeSelect(item, field.onChange)} className="cursor-pointer gap-3">
+                                                                                <PersonAvatar firstName={item.firstName} lastName={item.lastName} avatarUrl={item.avatarUrl} size="sm" />
+                                                                                <span className="min-w-0 flex-1">
+                                                                                    <span className="block truncate font-medium">{item.employeeName}</span>
+                                                                                    <span className="block truncate text-xs text-slate-500">{item.jobTitle ?? item.employeeCode ?? "No job title"}</span>
                                                                                 </span>
-
-                                                                                <span className="text-xs text-muted-foreground">
-                                                                                    {item.employeeCode ??
-                                                                                        "No employee code"}
-                                                                                </span>
-                                                                            </div>
-
-                                                                            <Check
-                                                                                className={cn(
-                                                                                    "ml-auto h-4 w-4",
-                                                                                    field.value ===
-                                                                                        item.employeeId
-                                                                                        ? "opacity-100"
-                                                                                        : "opacity-0"
-                                                                                )}
-                                                                            />
-                                                                        </CommandItem>
-                                                                    )
-                                                                )}
-                                                            </CommandGroup>
-                                                        </>
-                                                    )}
-                                                </CommandList>
-
-                                                {pagination &&
-                                                    pagination.totalPages >
-                                                    1 && (
-                                                        <div className="flex items-center justify-between border-t border-gray-100 p-2">
-                                                            <span className="text-xs text-muted-foreground">
-                                                                Page{" "}
-                                                                {pagination.page}{" "}
-                                                                of{" "}
-                                                                {
-                                                                    pagination.totalPages
-                                                                }
-                                                            </span>
-
-                                                            <div className="flex gap-1">
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="ghost"
-                                                                    size="sm"
-                                                                    disabled={
-                                                                        !pagination.hasPreviousPage ||
-                                                                        isFetchingEmployees
-                                                                    }
-                                                                    onClick={() =>
-                                                                        setEmployeePage(
-                                                                            (page) =>
-                                                                                Math.max(
-                                                                                    1,
-                                                                                    page -
-                                                                                    1
-                                                                                )
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    Previous
-                                                                </Button>
-
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="ghost"
-                                                                    size="sm"
-                                                                    disabled={
-                                                                        !pagination.hasNextPage ||
-                                                                        isFetchingEmployees
-                                                                    }
-                                                                    onClick={() =>
-                                                                        setEmployeePage(
-                                                                            (page) =>
-                                                                                page +
-                                                                                1
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    Next
-                                                                </Button>
+                                                                                <Check className={cn("size-4", field.value === item.employeeId ? "opacity-100" : "opacity-0")} />
+                                                                            </CommandItem>
+                                                                        ))}
+                                                                    </CommandGroup>
+                                                                </>
+                                                            )}
+                                                        </CommandList>
+                                                        {pagination && pagination.totalPages > 1 && (
+                                                            <div className="flex items-center justify-between border-t border-slate-100 p-2 text-xs text-slate-500">
+                                                                Page {pagination.page} of {pagination.totalPages}
+                                                                <div className="flex gap-1">
+                                                                    <Button type="button" variant="ghost" size="sm" disabled={!pagination.hasPreviousPage || isFetchingEmployees} onClick={() => setEmployeePage((p) => Math.max(1, p - 1))}>
+                                                                        Previous
+                                                                    </Button>
+                                                                    <Button type="button" variant="ghost" size="sm" disabled={!pagination.hasNextPage || isFetchingEmployees} onClick={() => setEmployeePage((p) => p + 1)}>
+                                                                        Next
+                                                                    </Button>
+                                                                </div>
                                                             </div>
-                                                        </div>
-                                                    )}
-                                            </Command>
-                                        </PopoverContent>
-                                    </Popover>
+                                                        )}
+                                                    </Command>
+                                                </PopoverContent>
+                                            </Popover>
+                                        )}
+                                    />
                                 )}
-                            />
+                            </Field>
 
-                            {errors.employeeId && (
-                                <p className="text-xs text-destructive">
-                                    {errors.employeeId.message}
-                                </p>
-                            )}
-                        </div>
-
-                        {/* Annual Base Salary */}
-                        <div className="space-y-2">
-                            <Label htmlFor="annualBaseSalary">
-                                Annual Base Salary (₦)
-                            </Label>
-
-                            <Input
-                                id="annualBaseSalary"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="e.g. 1500000"
-                                className={inputClassName}
-                                {...register("annualBaseSalary")}
-                            />
-
-                            {errors.annualBaseSalary && (
-                                <p className="text-xs text-destructive">
-                                    {errors.annualBaseSalary.message}
-                                </p>
-                            )}
-                        </div>
-
-                        {/* Effective Date */}
-                        <div className="space-y-2">
-                            <Label htmlFor="effectiveDate">
-                                Effective Date
-                            </Label>
-
-                            <Controller
-                                name="effectiveDate"
-                                control={control}
-                                render={({ field }) => (
-                                    <Popover
-                                        open={datePickerOpen}
-                                        onOpenChange={setDatePickerOpen}
-                                    >
-                                        <PopoverTrigger asChild>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                className="w-full justify-start border-gray-200 bg-white text-left font-normal shadow-none hover:bg-gray-50"
-                                            >
-                                                <CalendarIcon className="mr-2 h-4 w-4 text-muted-foreground" />
-
-                                                {field.value
-                                                    ? format(
-                                                        new Date(
-                                                            `${field.value}T12:00:00`
-                                                        ),
-                                                        "PPP"
-                                                    )
-                                                    : "Select effective date"}
-                                            </Button>
-                                        </PopoverTrigger>
-
-                                        <PopoverContent
-                                            className="w-auto border border-gray-200 bg-white p-0 shadow-lg"
-                                            align="start"
-                                        >
-                                            <Calendar
-                                                mode="single"
-                                                selected={
-                                                    field.value
-                                                        ? new Date(
-                                                            `${field.value}T12:00:00`
-                                                        )
-                                                        : undefined
-                                                }
-                                                onSelect={(date) => {
-                                                    if (date) {
-                                                        field.onChange(
-                                                            format(
-                                                                date,
-                                                                "yyyy-MM-dd"
-                                                            )
-                                                        );
-                                                        setDatePickerOpen(
-                                                            false
-                                                        );
-                                                    }
-                                                }}
-                                            />
-                                        </PopoverContent>
-                                    </Popover>
-                                )}
-                            />
-
-                            {errors.effectiveDate && (
-                                <p className="text-xs text-destructive">
-                                    {errors.effectiveDate.message}
-                                </p>
-                            )}
-                        </div>
-
-                        {/* Monthly PAYE */}
-                        <div className="space-y-2">
-                            <Label htmlFor="paye">Monthly PAYE (₦)</Label>
-
-                            <Input
-                                id="paye"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="e.g. 5000"
-                                className={inputClassName}
-                                {...register("paye")}
-                            />
-
-                            {errors.paye && (
-                                <p className="text-xs text-destructive">
-                                    {errors.paye.message}
-                                </p>
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                {/* STEP 2: Compact Additional Earnings */}
-                {currentStep === 2 && (
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                                <h3 className="text-sm font-semibold text-gray-900">
-                                    Custom Earnings
-                                </h3>
-                                <p className="text-xs text-gray-500">
-                                    Add bonuses, allowances or other earnings.
-                                </p>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <Field label="Annual base salary" htmlFor="annualBaseSalary" error={errors.annualBaseSalary?.message}>
+                                    <MoneyInput id="annualBaseSalary" placeholder="e.g. 6,000,000" autoFocus={Boolean(employee)} {...register("annualBaseSalary")} />
+                                </Field>
+                                <Field label="Monthly PAYE" htmlFor="paye" error={errors.paye?.message} hint="Tax taken from each month's pay.">
+                                    <MoneyInput id="paye" placeholder="0" {...register("paye")} />
+                                </Field>
+                                <Field label="Starts on" htmlFor="effectiveDate" error={errors.effectiveDate?.message} hint="Pay is split by day if this falls mid-month." className="sm:col-span-2">
+                                    <Controller
+                                        name="effectiveDate"
+                                        control={control}
+                                        render={({ field }) => (
+                                            <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                                                <PopoverTrigger asChild>
+                                                    <Button id="effectiveDate" type="button" variant="outline" className="h-10 w-full justify-start font-normal">
+                                                        <CalendarIcon className="size-4 text-slate-400" />
+                                                        {field.value ? format(new Date(`${field.value}T12:00:00`), "EEEE, d MMMM yyyy") : "Pick a date"}
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent className="w-auto p-0" align="start">
+                                                    <Calendar
+                                                        mode="single"
+                                                        selected={field.value ? new Date(`${field.value}T12:00:00`) : undefined}
+                                                        onSelect={(date) => {
+                                                            if (date) {
+                                                                field.onChange(format(date, "yyyy-MM-dd"));
+                                                                setDatePickerOpen(false);
+                                                            }
+                                                        }}
+                                                    />
+                                                </PopoverContent>
+                                            </Popover>
+                                        )}
+                                    />
+                                </Field>
                             </div>
 
-                            <Button
-                                type="button"
-                                size="sm"
-                                onClick={handleAddEarning}
-                                className="h-8 shrink-0 text-white hover:opacity-90"
-                                style={{ backgroundColor: VAAD_BLUE }}
-                            >
-                                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                                Add earning
-                            </Button>
+                            <PayPreview annual={annualBaseSalary} paye={payeValue} />
                         </div>
-
-                        {earningFields.length === 0 ? (
-                            <div className="flex min-h-26.25 flex-col items-center justify-center rounded-md border border-dashed border-gray-200 px-4 py-5 text-center">
-                                <p className="text-sm font-medium text-gray-700">
-                                    No additional earnings
-                                </p>
-                                <p className="mt-1 text-xs text-gray-500">
-                                    You can skip this section or add an earning.
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="divide-y divide-gray-100 rounded-md border border-gray-200">
-                                {earningFields.map((earning, index) => {
-                                    const currentEarning = additionalEarnings?.[index];
-
-                                    if (!currentEarning) return null;
-
-                                    const isPercentage =
-                                        currentEarning.calculationType === "PERCENTAGE";
-
-                                    const earningValue = isPercentage
-                                        ? `${Number(currentEarning.percentage ?? 0)}%`
-                                        : formatCurrency(Number(currentEarning.amount ?? 0));
-
-                                    return (
-                                        <div
-                                            key={earning.id}
-                                            className="flex items-center justify-between gap-3 px-3 py-2.5"
-                                        >
-                                            <div className="min-w-0">
-                                                <p className="truncate text-sm font-medium text-gray-800">
-                                                    {currentEarning.name}
-                                                </p>
-
-                                                <p className="mt-0.5 text-xs text-gray-500">
-                                                    {earningValue}
-                                                    <span className="mx-1.5">·</span>
-                                                    {currentEarning.frequency.replace("_", " ")}
-
-                                                    {isPercentage && (
-                                                        <>
-                                                            <span className="mx-1.5">·</span>
-                                                            {calculationBaseOptions.find(
-                                                                (option) => option.value === currentEarning.calculationBaseType
-                                                            )?.label ?? "Percentage"}
-                                                        </>
-                                                    )}
-                                                </p>
-                                            </div>
-
-                                            <div className="flex shrink-0 items-center gap-1">
-                                                <Button
-                                                    type="button"
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    className="h-7 w-7 text-gray-500 hover:text-[#1078A9]"
-                                                    onClick={() => handleEditEarning(index)}
-                                                    aria-label="Edit earning"
-                                                >
-                                                    <Pencil className="h-3.5 w-3.5" />
-                                                </Button>
-
-                                                <Button
-                                                    type="button"
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    className="h-7 w-7 text-gray-400 hover:text-red-600"
-                                                    onClick={() => removeEarning(index)}
-                                                    aria-label="Remove earning"
-                                                >
-                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        <p className="text-[11px] leading-4 text-gray-500">
-                            Leave Allowance and 13th Month are calculated
-                            automatically by the system.
-                        </p>
-                    </div>
-                )}
-
-                {/* Footer */}
-                <DialogFooter inset className="flex-row items-center justify-between sm:justify-between">
-                    {currentStep === 2 ? (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={handleBack}
-                            className="h-9 border-gray-200"
-                        >
-                            Back
-                        </Button>
-                    ) : (
-                        <span className="text-xs text-gray-400">
-                            Step 1 of 2
-                        </span>
                     )}
 
-                    {currentStep === 1 ? (
-                        <button
-                            type="button"
-                            onClick={(event) => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                void handleContinue();
-                            }}
-                            className="h-9 min-w-28 rounded-md px-4 text-sm font-medium text-white"
-                            style={{ backgroundColor: VAAD_BLUE }}
-                        >
-                            Continue
-                        </button>
-                    ) : (
-                        <Button
-                            type="submit"
-                            disabled={createSalaryMutation.isPending}
-                            className="h-9 min-w-32 text-white hover:opacity-90"
-                            style={{ backgroundColor: VAAD_BLUE }}
-                        >
-                            {createSalaryMutation.isPending && (
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            )}
+                    {currentStep === 2 && (
+                        <EarningsStep
+                            rows={earningFields.map((f, i) => ({ key: f.id, earning: additionalEarnings?.[i] as EarningRow | undefined }))}
+                            onAdd={handleAddEarning}
+                            onEdit={handleEditEarning}
+                            onRemove={removeEarning}
+                        />
+                    )}
+                </DialogBody>
 
-                            {createSalaryMutation.isPending
-                                ? "Saving..."
-                                : "Create Salary"}
+                <DialogFooter className="flex-row items-center justify-between sm:justify-between">
+                    {currentStep === 2 ? (
+                        <Button type="button" variant="outline" onClick={handleBack}>
+                            <ArrowLeft className="size-4" /> Back
+                        </Button>
+                    ) : (
+                        <Button type="button" variant="ghost" onClick={onCancel}>
+                            Cancel
+                        </Button>
+                    )}
+                    {currentStep === 1 ? (
+                        <Button type="button" onClick={() => void handleContinue()} className="min-w-28">
+                            Continue <ArrowRight className="size-4" />
+                        </Button>
+                    ) : (
+                        <Button type="submit" disabled={createSalaryMutation.isPending} className="min-w-32">
+                            {createSalaryMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+                            {createSalaryMutation.isPending ? "Saving…" : "Save salary"}
                         </Button>
                     )}
                 </DialogFooter>

@@ -1,12 +1,8 @@
 import { api } from "@/lib";
-import type { ApproveOrRejectLeaveRequestPayload, ApproveOrRejectLeaveRequestResponse, CreateLeaveTypePayload, CreateLeaveTypeResponse, DeleteLeaveTypePayload, DeleteLeaveTypeResponse, EmployeeLeaveBalanceResponse, LeaveApiError, LeaveBalanceFilters, LeaveBalanceItem, LeaveBalanceResponse, LeaveRequestDetailsResponse, LeaveRequestFilters, LeaveRequestResponse, LeaveStatsResponse, LeaveTypesResponse, RecentLeaveRequestsResponse, SubmitLeaveRequestResponse, SubmitLeaveRequestType, UpdateLeaveTypePayload, UpdateLeaveTypeResponse } from "../types/leave.types";
-import axios from "axios";
+import type { ApproveOrRejectLeaveRequestPayload, ApproveOrRejectLeaveRequestResponse, CreateLeaveTypePayload, CreateLeaveTypeResponse, DeleteLeaveTypePayload, DeleteLeaveTypeResponse, EmployeeLeaveBalanceResponse, LeaveBalanceFilters, LeaveBalanceItem, LeaveBalanceResponse, LeaveRequestDetailsResponse, LeaveRequestFilters, LeaveRequestResponse, LeaveStatsResponse, LeaveTypesResponse, RecentLeaveRequestsResponse, SubmitLeaveRequestResponse, SubmitLeaveRequestType, UpdateLeaveTypePayload, UpdateLeaveTypeResponse } from "../types/leave.types";
 
 export const getLeaveStats = async (): Promise<LeaveStatsResponse> => {
   try {
-
-    await new Promise((resolve) => setTimeout(resolve, 200));
-
     const response = await api.get<LeaveStatsResponse>("/api/leaves/stats");
 
     return response.data;
@@ -17,9 +13,10 @@ export const getLeaveStats = async (): Promise<LeaveStatsResponse> => {
   }
 };
 
-export const getCurrentlyOnLeave = async (): Promise<RecentLeaveRequestsResponse> => {
+/** Approved leave happening today; with `days`, also leave starting within that many days. */
+export const getCurrentlyOnLeave = async (days = 0): Promise<RecentLeaveRequestsResponse> => {
   try {
-    const response = await api.get<RecentLeaveRequestsResponse>('/api/leaves/on-leave')
+    const response = await api.get<RecentLeaveRequestsResponse>('/api/leaves/on-leave', { params: days ? { days } : undefined })
     return response.data;
   } catch (error) {
     console.error("Getting currently on leave API Error:", error);
@@ -153,28 +150,13 @@ export const getMyLeaveBalance = async (): Promise<EmployeeLeaveBalanceResponse>
 };
 
 export const submitLeaveRequest = async (data: SubmitLeaveRequestType): Promise<SubmitLeaveRequestResponse> => {
-  try {
-    const response = await api.post<SubmitLeaveRequestResponse>("/api/leaves/request", data);
-
-    return response.data;
-  } catch (error) {
-    if (axios.isAxiosError<LeaveApiError>(error)) {
-      console.log("SUBMIT LEAVE ERROR STATUS:", error.response?.status);
-      console.log("SUBMIT LEAVE ERROR DATA:", error.response?.data);
-
-      console.log(
-        "SUBMIT LEAVE VALIDATION DETAIL:",
-        JSON.stringify(error.response?.data?.detail, null, 2)
-      );
-    }
-
-    throw error;
-  }
-}
+  const response = await api.post<SubmitLeaveRequestResponse>("/api/leaves/request", data);
+  return response.data;
+};
 
 export const getLeaveRequestById = async (id: string): Promise<LeaveRequestDetailsResponse> => {
   try {
-    const response = await api.get(`api/leaves/request/${id}`);
+    const response = await api.get(`/api/leaves/request/${id}`);
 
     return response.data;
   } catch (error) {
@@ -185,12 +167,18 @@ export const getLeaveRequestById = async (id: string): Promise<LeaveRequestDetai
   }
 };
 
+/** The employee withdraws their own pending request, or approved leave that hasn't started. */
+export const cancelLeaveRequest = async (id: string) => {
+  const response = await api.patch(`/api/leaves/${id}/cancel`);
+  return response.data;
+};
+
 export const approveOrRejectLeaveRequest = async (id: string,
   payload: ApproveOrRejectLeaveRequestPayload
 ): Promise<ApproveOrRejectLeaveRequestResponse> => {
 
   try {
-    const response = await api.patch(`api/leaves/${id}`, payload);
+    const response = await api.patch(`/api/leaves/${id}`, payload);
 
     return response.data;
   } catch (error) {

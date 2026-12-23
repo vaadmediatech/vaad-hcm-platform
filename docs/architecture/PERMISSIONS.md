@@ -86,15 +86,34 @@ clears it.
 | View leave types | ✅ | ✅ | ✅ | ✅ |
 | Create / edit / delete leave types | ✅ | ✅ | ❌ | ❌ |
 | Submit a leave request | Own | Own | Own | Own |
-| Cancel a request (pending only) | Own | Own | Own | Own |
-| List leave requests | ✅ | ✅ | Reports | Own |
+| Cancel a request (pending, or approved and not yet started²) | Own | Own | Own | Own |
+| List leave requests | ✅ | ✅ | Reports + own | Own |
 | View one leave request | ✅ | ✅ | Reports + own | Own |
 | Approve / reject | ✅ (incl. own¹) | ✅ (not own) | Reports (not own) | ❌ |
 | View own balance | ✅ | ✅ | ✅ | ✅ |
-| View team balances | — | — | Reports | — |
-| View all balances | ✅ | ✅ | ❌ | ❌ |
+| View team balances (`/balance/team`) | — | — | Reports | — |
+| Balances list (`/balance/all`) | ✅ | ✅ | Reports | ❌ |
 | View one employee's balance (`/balance/:id`) | ✅ | ✅ | Reports + own | ❌ |
 | Stats, on-leave, recent | ✅ | ✅ | Reports | Own |
+
+"Reports" means direct reports (`employee.manager_id`), enforced in the service for every
+leave endpoint (`assertCanAccessEmployee` for `/balance/:id`).
+
+**Eligibility.** Each leave type can be limited by gender (female, male), employment type
+and minimum months of service since `hire_date` (`leave.eligibility.ts`). An empty rule
+means everyone. Only eligible people get a balance and can request the type; a request
+from anyone else returns 403 `NOT_ELIGIBLE` with the reason, judged on the leave's start
+date. Someone with no gender recorded doesn't qualify for a gender-limited type, and
+someone with no hire date doesn't qualify for one with a service minimum. Balances follow
+the rules automatically (`syncLeaveBalances`): when a leave type's rules change, when an
+employee's gender, employment type, hire date or status changes, and daily at 00:05
+(Lagos) for people reaching a service minimum. Untouched balances are removed when someone
+stops qualifying; balances with days used or booked are kept. Gender is one of
+`female`, `male`, `prefer_not_to_say` or empty, and only admin/HR set it.
+
+² Cancelling gives the reserved days back to the balance and notifies the reviewer. Leave
+that has already started can't be cancelled by the employee (400 `CANNOT_CANCEL_REQUEST`).
+Reviewing is atomic: a request already reviewed or cancelled returns 409 `ALREADY_PROCESSED`.
 
 ¹ Admins may approve or decline their own leave (decided 2026-12-22). When they do,
 all other active admins and HR get a "Leave self-approved" / "Leave self-declined"
@@ -108,13 +127,22 @@ still cannot review their own requests (403 `FORBIDDEN`).
 | Manage document types | ✅ | ✅ | ❌ | ❌ |
 | View document types | ✅ | ✅ | ✅ | ✅ |
 | Upload a document for an employee | ✅ | ✅ | Own | Own |
-| List an employee's documents | ✅ | ✅ | Reports (own via `/documents/my`) | Own |
+| List an employee's documents and checklist | ✅ | ✅ | Reports + own | Own |
 | View / download a document | ✅ | ✅ | Reports + own | Own |
-| Verify (approve/reject) a document | ✅ | ✅ | ❌ | ❌ |
-| Delete a document | ✅ | ✅ | ❌ | ❌ |
+| Verify (approve/reject) a document | ✅ | ✅ (not own) | ❌ | ❌ |
+| Delete a document | ✅ | ✅ | Own, while pending (withdraw) | Own, while pending (withdraw) |
 | All-documents list, stats, recent, expiring, expired | ✅ | ✅ | ❌ | ❌ |
+| My Documents page (`/my-documents`) | ✅ | ✅ | ✅ | ✅ |
 
-Uploads by admin/hr are auto-approved; uploads by anyone else start as `pending`.
+- Admin/HR uploads **for someone else** are approved at once. Every other upload,
+  including admin/HR uploading their own, starts as `pending`.
+- HR can't approve or reject their own documents; another HR or an admin must. Admins can.
+- Only `pending` documents can be reviewed (a second review gets 409), and a rejection
+  needs a reason.
+- Non-staff see only active document types. A turned-off type takes no uploads.
+- A type with an expiry needs a future expiry date on upload.
+- A person's *current* document for a type is their newest upload that wasn't rejected.
+  Checklists and expiry alerts use current documents of active employees only.
 
 ## Salary, payroll and payslips
 
@@ -122,13 +150,29 @@ Uploads by admin/hr are auto-approved; uploads by anyone else start as `pending`
 |---|---|---|---|---|
 | View own salary (`/salaries/me`) | ✅ | ✅ | ✅ | ✅ |
 | View salary history | ✅ | ✅ | Own | Own |
+| List employees with salaries (people who have left are hidden) | ✅ | ✅ | ❌ | ❌ |
 | View an employee's salary | ✅ | ✅ | ❌ | ❌ |
 | Create / review an employee's salary | ✅ | Others only | ❌ | ❌ |
 | Delete salary history entry | ✅ | Others only | ❌ | ❌ |
-| Payroll: prepare, calculate, review, approve, process, delete | ✅ | ✅ | ❌ | ❌ |
+| Payroll overview, list and view runs | ✅ | ✅ | ❌ | ❌ |
+| Payroll: prepare (up to next month), calculate, review, reopen, process, delete | ✅ | ✅ | ❌ | ❌ |
+| Payroll: approve | ✅ | Not a run they reviewed | ❌ | ❌ |
+| Download the bank schedule (approved or paid runs) | ✅ | ✅ | ❌ | ❌ |
 | Generate / list payslips | ✅ | ✅ | ❌ | ❌ |
-| List own payslips (`/payslips/me`) | ✅ | ✅ | ✅ | ✅ |
+| List own payslips (`/payslips/me`, paid months only) | ✅ | ✅ | ✅ | ✅ |
 | Download a payslip | ✅ | ✅ | Own | Own |
+
+- **Steps:** DRAFT → CALCULATED → REVIEWED → APPROVED → PROCESSED (paid). Each step only
+  moves from the step before it (409 otherwise). Reopen sends a reviewed or approved run
+  back to CALCULATED and clears the sign-off; a paid run can't be reopened. Only draft or
+  calculated runs can be recalculated or deleted.
+- **Separation of duties:** HR can't approve a run they reviewed (403
+  `SELF_APPROVAL_NOT_ALLOWED`); an admin can.
+- **Notifications:** review and approval notify the other admin/HR users. Processing
+  creates payslips in the background and tells each employee once theirs is ready;
+  regenerating payslips notifies only people whose payslip was newly created.
+- **Payslip downloads** use 5-minute signed URLs. Someone else's payslip returns 404 to a
+  non-staff user, so its existence isn't revealed.
 
 ## Onboarding
 
@@ -175,7 +219,13 @@ Who *receives* a notification:
 - Leave approved or declined → the employee.
 - Employee created, updated, assigned a manager, deactivated or terminated → the people
   already notified by `employee.service.ts` (HR, the manager, the employee).
-- Expired or expiring documents (daily job, 08:00) → all active admin/HR, at most once a day.
+- Document uploaded by an employee → all active admin/HR (except the uploader and the owner).
+- Document added for someone by admin/HR → the owner.
+- Document approved or rejected → the owner, unless they reviewed it themselves. A rejection
+  includes the reason.
+- Expired or expiring documents (daily job, 08:00 Lagos time): a summary → all active
+  admin/HR, at most once a day; and a reminder → the owner, 30 and 7 days before
+  and on the expiry day. Each reminder is sent once.
 - Contract or internship ending (daily job, 08:15) → all active admin/HR and the line
   manager, 30, 14, 7 and 1 days before, on the day, and the day after if the person is
   still active. At most once a day per person and milestone.

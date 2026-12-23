@@ -212,7 +212,7 @@ const NotificationSettings = () => {
       />
 
       {isPending ? (
-        <Skeleton className="h-[30rem] w-full rounded-2xl" aria-label="Loading notification settings" />
+        <Skeleton className="h-120 w-full rounded-2xl" aria-label="Loading notification settings" />
       ) : isError || !data ? (
         <ErrorState title="Couldn't load your notification settings" onRetry={() => void refetch()} />
       ) : (

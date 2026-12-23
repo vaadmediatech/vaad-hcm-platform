@@ -1,107 +1,29 @@
 import cron from "node-cron";
+import { DateTime } from "luxon";
+import { LEAVE_ZONE } from "../modules/leave/leave.year.ts";
+import { syncLeaveBalances } from "../modules/leave/leave.eligibility.ts";
 import prisma from "../config/prisma.ts";
 
-
-//console.log("Leave Balance Job Loaded");
-
-// Main job function
+/*
+ * Leave balances, daily at 00:05 (Lagos) and once at startup:
+ * - on 1 January (or the first run after it) every eligible employee gets the new
+ *   year's balance for each leave type, with any carry-over the type allows;
+ * - people who reach a leave type's minimum months of service get its balance;
+ * - balances nobody is eligible for any more, and that were never used, are removed.
+ * Safe to run twice: balances with days used or booked are never changed.
+ */
 export const leaveBalanceResetJob = async () => {
-    console.log("Running leave balance reset for new year...");
-
     try {
-        const currentYear = new Date().getFullYear();
-        const previousYear = currentYear - 1;
-
-        // Fetch all leave types
-        const leaveTypes = await prisma.leaveType.findMany();
-
-        // Fetch all active employees
-        const employees = await prisma.employee.findMany({
-            where: {
-                status: "active",
-            },
-            select: {
-                id: true,
-            },
-        });
-
-        // Process each employee
-        for (const employee of employees) {
-            await prisma.$transaction(async (tx) => {
-                for (const leaveType of leaveTypes) {
-                    let carryover = 0;
-
-                    // Calculate carryover if allowed
-                    if (leaveType.carries_over) {
-                        const previousBalance = await tx.leaveBalance.findUnique({
-                            where: {
-                                employee_id_leave_type_id_year: {
-                                    employee_id: employee.id,
-                                    leave_type_id: leaveType.id,
-                                    year: previousYear,
-                                },
-                            },
-                        });
-
-
-
-                        if (previousBalance) {
-                            const entitled = previousBalance.entitled_days.toNumber();
-                            const used = previousBalance.used_days?.toNumber() ?? 0;
-                            const pending = previousBalance.pending_days?.toNumber() ?? 0;
-
-                            const remaining = entitled - used - pending;
-
-                            carryover = Math.min(
-                                Math.max(remaining, 0),
-                                leaveType.max_carryover_days ?? 0
-                            );
-                        }
-                    }
-
-                    // Create this year's leave balance if it doesn't already exist
-                    await tx.leaveBalance.upsert({
-                        where: {
-                            employee_id_leave_type_id_year: {
-                                employee_id: employee.id,
-                                leave_type_id: leaveType.id,
-                                year: currentYear,
-                            },
-                        },
-                        update: {},
-                        create: {
-                            employee_id: employee.id,
-                            leave_type_id: leaveType.id,
-                            year: currentYear,
-                            entitled_days:
-                                (leaveType.default_days_per_year ?? 0) + carryover,
-                            used_days: 0,
-                            pending_days: 0,
-                        },
-                    });
-                }
-            });
+        const year = DateTime.now().setZone(LEAVE_ZONE).year;
+        const { created, removed } = await syncLeaveBalances(prisma, { year });
+        if (created > 0 || removed > 0) {
+            console.log(`Leave balances ${year}: created ${created}, removed ${removed}.`);
         }
-
-        console.log(
-            `✅ Leave balance reset completed successfully for ${employees.length} employee(s).`
-        );
     } catch (error) {
-        console.error("❌ Leave balance reset job failed:", error);
+        console.error("Leave balance job failed:", error);
     }
 };
 
-// =======================================================
-// CRON SCHEDULE
-// =======================================================
+cron.schedule("5 0 * * *", leaveBalanceResetJob, { timezone: LEAVE_ZONE });
 
-// DEVELOPMENT: Runs every minute
-//cron.schedule("* * * * *", async () => {
-//    await leaveBalanceResetJob();
-//});
-
-
-
- cron.schedule("0 0 1 1 *", async () => {
- await leaveBalanceResetJob();
-});
+void leaveBalanceResetJob();

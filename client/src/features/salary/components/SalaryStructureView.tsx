@@ -1,101 +1,108 @@
-import { ArrowLeft } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import ErrorState from "@/components/common/ErrorState";
-
-import SalaryOverview from "@/features/salary/components/SalaryOverview";
-import SalaryComponents from "@/features/salary/components/SalaryComponents";
-import AdditionalEarnings from "@/features/salary/components/AdditionalEarnings";
-
-import { useEmployeeSalary } from "@/features/salary/hooks/useEmployeeSalary";
-import SalaryHistory from "./salary-history/SalaryHistory";
 import { useState } from "react";
-import type { EmployeeSalaryHistory } from "../types/salary.types";
+import { ArrowLeft, Pencil, Plus, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import PersonAvatar from "@/components/common/PersonAvatar";
+import SalaryOverview from "./SalaryOverview";
+import SalaryComponents from "./SalaryComponents";
+import AdditionalEarnings from "./AdditionalEarnings";
+import SalaryHistory from "./salary-history/SalaryHistory";
 import SalaryHistoryDetailsModal from "./salary-history/SalaryHistoryDetailsModal";
+import { useEmployeeSalary } from "../hooks/useEmployeeSalary";
+import type { EmployeeSalaryHistory, EmployeeWithSalary } from "../types/salary.types";
 
 interface SalaryStructureViewProps {
-    employeeId: string;
-    onBack?: () => void;
+    employee: EmployeeWithSalary;
+    onBack: () => void;
+    /** Shown when the person has a current salary that can be changed. */
+    onReview?: () => void;
+    /** Shown when the person has no current salary. */
+    onAdd?: () => void;
 }
 
-const SalaryStructureView = ({
-    employeeId,
-    onBack,
-}: SalaryStructureViewProps) => {
-    const [selectedHistorySalary, setSelectedHistorySalary] =
-        useState<EmployeeSalaryHistory | null>(null);
-
-    const [isHistoryDetailsOpen, setIsHistoryDetailsOpen] =
-        useState(false);
-    const { data, isLoading, isError } = useEmployeeSalary(employeeId);
-
-    if (isLoading) {
-        return (
-            <div className="rounded-xl border bg-white p-8 text-center">
-                Loading salary structure...
-            </div>
-        );
-    }
-
-    if (isError) {
-        return (
-            <div className="space-y-4">
-                <Button
-                    variant="ghost"
-                    onClick={onBack}
-                    className="gap-2 text-[#1078A9] hover:bg-[#1078A9]/10 hover:text-[#1078A9] cursor-pointer"
-                >
-                    <ArrowLeft className="h-4 w-4" />
-                    Back to employees
-                </Button>
-
-                <ErrorState message="Failed to load salary structure." />
-            </div>
-        );
-    }
-
-    const salary = data?.data;
-
-    if (!salary) return null;
+/** One person's pay: who they are, what they earn, how it splits, and how it has changed. */
+const SalaryStructureView = ({ employee, onBack, onReview, onAdd }: SalaryStructureViewProps) => {
+    const [historyItem, setHistoryItem] = useState<EmployeeSalaryHistory | null>(null);
+    const { data, isLoading, isError, refetch } = useEmployeeSalary(employee.employeeId);
+    const salary = data?.data ?? null;
+    const subtitle = [employee.jobTitle, employee.departments.map((d) => d.name).join(", ")].filter(Boolean).join(" · ");
 
     return (
-        <div className="space-y-6">
-            <Button
-                variant="ghost"
+        <div className="space-y-5">
+            <button
+                type="button"
                 onClick={onBack}
-                className="gap-2 text-[#1078A9] hover:bg-[#1078A9]/10 hover:text-[#1078A9] cursor-pointer"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md text-sm font-medium text-slate-500 transition hover:text-slate-900"
             >
-                <ArrowLeft className="h-4 w-4" />
-                Back to employees
-            </Button>
+                <ArrowLeft className="size-4" /> All salaries
+            </button>
 
-            <div>
-                <h2 className="text-lg font-semibold text-gray-900">
-                    Salary Structure
-                </h2>
-                <p className="mt-1 text-sm text-gray-500">
-                    View the employee's current compensation structure.
-                </p>
-            </div>
+            <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-4">
+                    <PersonAvatar firstName={employee.firstName} lastName={employee.lastName} avatarUrl={employee.avatarUrl} size="lg" />
+                    <div className="min-w-0">
+                        <h2 className="truncate text-lg font-semibold text-slate-900">{employee.employeeName}</h2>
+                        <p className="truncate text-sm text-slate-500">
+                            {subtitle || "No job title"}
+                            {employee.employeeCode && <span className="text-slate-400"> · {employee.employeeCode}</span>}
+                        </p>
+                    </div>
+                </div>
+                {salary && onReview && (
+                    <Button onClick={onReview} className="shrink-0">
+                        <Pencil className="size-4" /> Review salary
+                    </Button>
+                )}
+                {!isLoading && !salary && onAdd && (
+                    <Button onClick={onAdd} className="shrink-0">
+                        <Plus className="size-4" /> Add salary
+                    </Button>
+                )}
+            </header>
 
-            <SalaryOverview salary={salary} />
+            {isLoading ? (
+                <div className="grid gap-5 lg:grid-cols-3">
+                    <div className="space-y-5 lg:col-span-2">
+                        <Skeleton className="h-64 rounded-2xl" />
+                        <Skeleton className="h-72 rounded-2xl" />
+                    </div>
+                    <Skeleton className="h-64 rounded-2xl" />
+                </div>
+            ) : isError ? (
+                <div className="flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700">
+                    Couldn't load this salary.
+                    <button type="button" onClick={() => void refetch()} className="font-medium underline">
+                        Try again
+                    </button>
+                </div>
+            ) : (
+                <div className="grid items-start gap-5 lg:grid-cols-3">
+                    <div className="space-y-5 lg:col-span-2">
+                        {salary ? (
+                            <>
+                                <SalaryOverview salary={salary} />
+                                <SalaryComponents components={salary.components} />
+                                <AdditionalEarnings earnings={salary.additionalEarnings} />
+                            </>
+                        ) : (
+                            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+                                <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-[#1078A9]/10 text-[#1078A9]">
+                                    <Wallet className="size-5" />
+                                </span>
+                                <h3 className="mt-4 text-base font-semibold text-slate-900">No current salary</h3>
+                                <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
+                                    {employee.employeeName.split(" ")[0]} won't be included in payroll until a salary is set up.
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                    <div className="lg:sticky lg:top-4">
+                        <SalaryHistory employeeId={employee.employeeId} current={salary} onViewDetails={setHistoryItem} />
+                    </div>
+                </div>
+            )}
 
-            <SalaryComponents components={salary.components} />
-
-            <AdditionalEarnings earnings={salary.additionalEarnings} />
-
-            <SalaryHistory
-                employeeId={employeeId}
-                onViewDetails={(salary) => {
-                    setSelectedHistorySalary(salary);
-                    setIsHistoryDetailsOpen(true);
-                }}
-            />
-
-            <SalaryHistoryDetailsModal
-                open={isHistoryDetailsOpen}
-                onOpenChange={setIsHistoryDetailsOpen}
-                salary={selectedHistorySalary}
-            />
+            <SalaryHistoryDetailsModal open={Boolean(historyItem)} onOpenChange={(open) => !open && setHistoryItem(null)} salary={historyItem} />
         </div>
     );
 };

@@ -1,6 +1,7 @@
 import axios from "axios";
 import type { Employee, UpdateEmployeeDTO } from "../types/employee.types";
 import { isFixedTerm } from "../constants/employeeProfile";
+import { toGenderValue } from "./gender";
 
 export type EditTab = "personal" | "kin" | "employment" | "emergency" | "account";
 export type EditField = keyof UpdateEmployeeDTO;
@@ -76,7 +77,7 @@ export const mapEmployeeToForm = (employee: Employee): UpdateEmployeeDTO => ({
   last_name: employee.personal.last_name ?? "",
   middle_name: employee.personal.middle_name ?? "",
   email: employee.personal.email ?? "",
-  gender: employee.personal.gender ?? "",
+  gender: toGenderValue(employee.personal.gender),
   date_of_birth: day(employee.personal.date_of_birth),
   nationality: employee.personal.nationality ?? "",
   phone: employee.personal.phone ?? "",

@@ -88,7 +88,7 @@ const IntegrationsSettings = () => {
       />
 
       {isPending ? (
-        <Skeleton className="h-[26rem] w-full rounded-2xl" aria-label="Loading integrations" />
+        <Skeleton className="h-104 w-full rounded-2xl" aria-label="Loading integrations" />
       ) : isError || !status ? (
         <ErrorState title="Couldn't load the integration status" onRetry={() => void refetch()} />
       ) : (

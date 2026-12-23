@@ -1,125 +1,62 @@
+import { Layers } from "lucide-react";
 import type { SalaryComponent } from "@/features/salary/types/salary.types";
+import { money } from "../utils/salaryUi";
 
 interface SalaryComponentsProps {
     components: SalaryComponent[];
 }
 
-const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat("en-NG", {
-        style: "currency",
-        currency: "NGN",
-        maximumFractionDigits: 0,
-    }).format(amount);
-};
+/** How the annual base splits into Basic and allowances, each with its share drawn as a bar. */
+const SalaryComponents = ({ components }: SalaryComponentsProps) => {
+    const sorted = [...components].sort((a, b) => Number(b.percentage) - Number(a.percentage));
+    const total = sorted.reduce((sum, c) => sum + Number(c.annualAmount), 0);
+    const maxShare = Math.max(1, ...sorted.map((c) => Number(c.percentage)));
 
-const SalaryComponents = ({
-    components,
-}: SalaryComponentsProps) => {
-
-    const totalPercentage = components.reduce(
-        (total, component) => total + Number(component.percentage),
-        0
-    );
-
-    const totalAnnualAmount = components.reduce(
-        (total, component) => total + Number(component.annualAmount),
-        0
-    );
     return (
-        <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-gray-100 px-6 py-5">
-                <div>
-                    <h2 className="text-base font-semibold text-gray-900">
-                        Salary Components
-                    </h2>
-
-                    <p className="mt-1 text-sm text-gray-500">
-                        Breakdown of the employee's annual base salary.
-                    </p>
-                </div>
-
-                <span className="rounded-full bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-600">
-                    {components.length}{" "}
-                    {components.length === 1 ? "component" : "components"}
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+            <header className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+                <span className="flex size-9 items-center justify-center rounded-xl bg-[#1078A9]/10 text-[#1078A9]">
+                    <Layers className="size-4" />
                 </span>
+                <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-slate-900">Salary breakdown</h3>
+                    <p className="text-xs text-slate-500">How the base salary is split</p>
+                </div>
+            </header>
+
+            <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_7rem_8rem] gap-4 bg-slate-50/70 px-6 py-2 text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:grid">
+                <span>Component</span>
+                <span>Share</span>
+                <span className="text-right">Monthly</span>
+                <span className="text-right">Yearly</span>
             </div>
 
-            {/* Table */}
-            <div className="overflow-x-auto">
-                <table className="w-full">
-                    <thead>
-                        <tr className="border-b border-gray-100 bg-gray-50/60">
-                            <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-400">
-                                Component
-                            </th>
-
-                            <th className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-400">
-                                Percentage
-                            </th>
-
-                            <th className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wide text-gray-400">
-                                Annual Amount
-                            </th>
-                        </tr>
-                    </thead>
-
-                    <tbody className="divide-y divide-gray-100">
-                        {components.map((component) => (
-                            <tr
-                                key={component.id}
-                                className="transition hover:bg-gray-50/50"
-                            >
-                                <td className="px-6 py-4">
-                                    <p className="text-sm font-medium text-gray-900">
-                                        {component.name} 
-                                    </p>
-                                </td>
-
-                                <td className="px-6 py-4 text-right">
-                                    <span className="inline-flex rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">
-                                        {component.percentage}%
-                                    </span>
-                                </td>
-
-                                <td className="px-6 py-4 text-right">
-                                    <p className="text-sm font-semibold text-gray-900">
-                                        {formatCurrency(component.annualAmount)}
-                                    </p>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-
-                    {/* Total */}
-                    <tfoot>
-                        <tr className="border-t border-gray-200 bg-gray-50/60">
-                            <td className="px-6 py-4">
-                                <p className="text-sm font-semibold text-gray-900">
-                                    Total
-                                </p>
-                            </td>
-
-                            <td className="px-6 py-4 text-right">
-                                <span
-                                    className={`text-sm font-semibold ${Math.abs(totalPercentage - 100) < 0.01
-                                            ? "text-emerald-600"
-                                            : "text-red-600"
-                                        }`}
-                                >
-                                    {totalPercentage}%
+            <ul className="divide-y divide-slate-100">
+                {sorted.map((c) => {
+                    const share = Number(c.percentage);
+                    return (
+                        <li key={c.id} className="grid grid-cols-2 gap-x-4 gap-y-1.5 px-6 py-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_7rem_8rem] sm:items-center">
+                            <span className="truncate text-sm font-medium text-slate-800">{c.name}</span>
+                            <span className="col-span-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:row-start-auto">
+                                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                                    <span className="block h-full rounded-full bg-[#1078A9]" style={{ width: `${(share / maxShare) * 100}%` }} />
                                 </span>
-                            </td>
+                                <span className="w-9 text-right text-xs font-medium text-slate-600 tabular-nums">{share}%</span>
+                            </span>
+                            <span className="hidden text-right text-sm text-slate-600 tabular-nums sm:block">{money(Number(c.annualAmount) / 12)}</span>
+                            <span className="text-right text-sm font-semibold text-slate-900 tabular-nums">{money(c.annualAmount)}</span>
+                        </li>
+                    );
+                })}
+            </ul>
 
-                            <td className="px-6 py-4 text-right">
-                                <p className="text-sm font-bold text-gray-900">
-                                    {formatCurrency(totalAnnualAmount)}
-                                </p>
-                            </td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
+            <footer className="flex items-center justify-between border-t border-slate-200 bg-slate-50/70 px-6 py-3 text-sm">
+                <span className="font-medium text-slate-700">Total</span>
+                <span className="flex gap-6 tabular-nums">
+                    <span className="hidden text-slate-600 sm:inline">{money(total / 12)} / month</span>
+                    <span className="font-semibold text-slate-900">{money(total)}</span>
+                </span>
+            </footer>
         </section>
     );
 };

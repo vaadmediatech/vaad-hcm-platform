@@ -11,6 +11,9 @@ export type CreateLeaveTypes = {
     is_paid?: boolean;
     carries_over?: boolean;
     max_carryover_days?: number | null;
+    eligible_genders?: ("female" | "male")[];
+    eligible_employment_types?: ("full-time" | "part-time" | "contract" | "intern")[];
+    min_service_months?: number;
 };
 
 export type SubmitLeaveRequestType = {
@@ -18,7 +21,6 @@ export type SubmitLeaveRequestType = {
     start_date: Date
     end_date: Date
     reason?: string
-    document_url?: string
 }
 
 export interface GetLeaveRequestsInput {
@@ -75,6 +77,9 @@ export interface UpdateLeaveTypes {
   requires_document?: boolean;
   max_carryover_days?: number;
   default_days_per_year?: number | null;
+  eligible_genders?: ("female" | "male")[];
+  eligible_employment_types?: ("full-time" | "part-time" | "contract" | "intern")[];
+  min_service_months?: number;
   user: {
     role: string;
   };

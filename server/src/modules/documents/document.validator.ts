@@ -1,78 +1,92 @@
-import { DocumentStatus } from "@prisma/client";
 import { z } from "zod";
+import { DocumentStatus } from "@prisma/client";
+
+const CATEGORIES = ["identity", "contract", "compliance", "certificate", "employment", "onboarding", "other"] as const;
+const EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "doc", "docx"] as const;
+
+/** Uploads are capped at 90 MB by multer, so a type can't allow more. */
+const MAX_FILE_MB = 90;
+
+const documentTypeFields = {
+    name: z.string().trim().min(2, "Name must be at least 2 characters").max(150, "Keep the name under 150 characters"),
+    category: z.enum(CATEGORIES, "Choose a category"),
+    description: z.string().trim().max(500, "Keep the description under 500 characters"),
+    isRequired: z.boolean(),
+    hasExpiry: z.boolean(),
+    allowedExtensions: z.array(z.enum(EXTENSIONS)).min(1, "Allow at least one file type"),
+    maxSizeMb: z.number().int().min(1, "At least 1 MB").max(MAX_FILE_MB, `${MAX_FILE_MB} MB at most`),
+    isActive: z.boolean(),
+};
 
 export const createDocumentTypeSchema = z.object({
-  name: z.string().trim().min(2, "Document name must be at least 2 characters.").max(150),
-  category: z.enum([
-    "identity",
-    "contract",
-    "compliance",
-    "certificate",
-    "employment",
-    "onboarding",
-    "other",
-  ]),
-  description: z.string().trim().max(500).optional(),
-  isRequired: z.boolean().optional(),
-  hasExpiry: z.boolean().optional(),
-  allowedExtensions: z.array(z.enum(["pdf","jpg","jpeg","png","doc","docx",])).optional(),
-  maxSizeMb: z.number().int().positive().max(100).optional(),
-  isActive: z.boolean().optional(),
+    ...documentTypeFields,
+    description: documentTypeFields.description.optional(),
+    isRequired: documentTypeFields.isRequired.optional(),
+    hasExpiry: documentTypeFields.hasExpiry.optional(),
+    allowedExtensions: documentTypeFields.allowedExtensions.optional(),
+    maxSizeMb: documentTypeFields.maxSizeMb.optional(),
+    isActive: documentTypeFields.isActive.optional(),
+});
+
+export const updateDocumentTypeSchema = z
+    .object({ ...documentTypeFields, description: documentTypeFields.description.nullable() })
+    .partial()
+    .refine((data) => Object.keys(data).length > 0, "Provide at least one field to update.");
+
+export const documentTypeIdSchema = z.object({ id: z.uuid("Invalid document type ID") });
+
+export const updateDocumentTypeStatusSchema = z.object({
+    isActive: z.boolean({ error: "isActive must be a boolean" }),
+});
+
+export const getDocumentTypesQuerySchema = z.object({
+    search: z.string().trim().max(100).optional(),
+    requirement: z.enum(["required", "optional"]).optional(),
+    status: z.enum(["active", "inactive"]).optional(),
 });
 
 export const getEmployeeDocumentsQuerySchema = z.object({
     status: z.enum(DocumentStatus).optional(),
-    employee_id: z.string().uuid().optional(),
-    search: z.string().trim().optional(),
-    document_type_id: z.string().uuid().optional(),
-    page: z.coerce.number().int().min(1).optional(),
-    limit: z.coerce.number().int().min(1).max(100).optional(),
+    employee_id: z.uuid().optional(),
+    search: z.string().trim().max(100).optional(),
+    document_type_id: z.uuid().optional(),
+    expiry: z.enum(["expiring", "expired"]).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(10),
 });
+
+/** Accepts "2027-01-31" (or a full ISO date-time, of which only the date is kept). */
+const calendarDate = z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}/, "Use a date like 2027-01-31")
+    .transform((value) => new Date(`${value.slice(0, 10)}T00:00:00.000Z`))
+    .refine((date) => !Number.isNaN(date.getTime()), "That isn't a valid date");
+
+/** Multipart form fields: everything arrives as text; "" means not given. */
+const emptyToUndefined = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
 
 export const uploadDocumentSchema = z.object({
-  documentTypeId: z.uuid({message: "Invalid document type ID"}),
-  expiry_date: z.string().datetime().optional(),
-  notes: z.string().max(500, "Notes cannot exceed 500 characters").optional()});
-
-export type UploadDocumentInput = z.infer<typeof uploadDocumentSchema>;
-
-export const getEmployeeDocumentsSchema = z.object({
-    employeeId: z.uuid(),
+    documentTypeId: z.uuid({ message: "Choose a document type" }),
+    expiry_date: z.preprocess(emptyToUndefined, calendarDate.optional()),
+    notes: z.preprocess(emptyToUndefined, z.string().trim().max(500, "Keep notes under 500 characters").optional()),
 });
 
-export const getDocumentDownloadSchema = z.object({
-    documentId: z.uuid(),
+export const employeeIdSchema = z.object({
+    employeeId: z.uuid("Invalid employee ID"),
 });
 
-export const verifyDocumentParamsSchema = z.object({
-    documentId: z.uuid(),
+export const documentIdSchema = z.object({
+    documentId: z.uuid("Invalid document ID"),
 });
 
 export const verifyDocumentSchema = z.object({
     status: z.enum(["approved", "rejected"]),
-    notes: z.string().optional(),
-});
-
-export const documentIdSchema = z.object({
-  documentId: z.string().uuid(),
-});
-
-export const employeeIdSchema = z.object({
-    employeeId: z.string().uuid("Invalid employee ID"),
+    notes: z.string().trim().max(500, "Keep the note under 500 characters").optional(),
 });
 
 export const employeeDocumentFiltersSchema = z.object({
-    search: z.string().trim().optional(),
-    status: z.enum(["pending", "approved", "rejected"]).optional(),
-    document_type_id: z.string().optional(),
-});
-
-export type EmployeeDocumentFilters = z.infer<
-    typeof employeeDocumentFiltersSchema
->;
-
-export const updateDocumentTypeStatusSchema = z.object({
-    isActive: z.boolean({
-        error: "isActive must be a boolean",
-    }),
+    search: z.string().trim().max(100).optional(),
+    status: z.enum(DocumentStatus).optional(),
+    document_type_id: z.uuid().optional(),
 });

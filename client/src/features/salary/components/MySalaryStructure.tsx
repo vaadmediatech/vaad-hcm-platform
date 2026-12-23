@@ -83,6 +83,7 @@ const MySalaryStructure = () => {
       {salary?.employeeId && (
         <SalaryHistory
           employeeId={salary.employeeId}
+          current={salary}
           onViewDetails={handleViewHistoryDetails}
         />
       )}

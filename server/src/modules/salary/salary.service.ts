@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { DateTime } from "luxon";
 import prisma from "../../config/prisma.ts";
 import { getAvatarUrl } from "../../config/storage.ts";
 import { AppError } from "../../errors/appError.ts";
@@ -82,120 +83,71 @@ const resolveCalculationBase = (
 };
 
 
+/** Leavers are kept out of the salary list: they can't be paid going forward. */
+const EXITED_STATUSES = ["resigned", "terminated", "dismissed"];
+
+const todayUtc = () => {
+  const now = DateTime.now().setZone("Africa/Lagos");
+  return new Date(Date.UTC(now.year, now.month - 1, now.day));
+};
+
+/** Salary record conditions, relative to today. */
+const salaryWhere = (today: Date) => ({
+  current: { effectiveDate: { lte: today }, OR: [{ endDate: null }, { endDate: { gte: today } }] },
+  upcoming: { effectiveDate: { gt: today } },
+});
+
+/**
+ * Employees with their salary today.
+ * - ACTIVE: a salary covers today (an upcoming change, if any, comes as `upcomingSalary`).
+ * - SCHEDULED: no salary today, but one starts later.
+ * - ENDED: only past salaries.
+ * - NOT_CONFIGURED: no salary at all.
+ */
 export const getEmployeesWithSalary = async ({
   page = 1,
   search = "",
   department = "all",
   salaryStatus = "all",
 }: EmployeeSalaryFilters = {}) => {
-  const limit = 7;
-  const skip = (page - 1) * limit;
+  const limit = 10;
+  const today = todayUtc();
+  const { current, upcoming } = salaryWhere(today);
+  const term = search.trim();
 
-  // Build employee filters
-  const where: Prisma.EmployeeWhereInput = {
-    AND: [
-      // Search filter
-      ...(search.trim()
-        ? [
-          {
-            OR: [
-              {
-                first_name: {
-                  contains: search.trim(),
-                  mode: "insensitive" as const,
-                },
-              },
-              {
-                middle_name: {
-                  contains: search.trim(),
-                  mode: "insensitive" as const,
-                },
-              },
-              {
-                last_name: {
-                  contains: search.trim(),
-                  mode: "insensitive" as const,
-                },
-              },
-              {
-                employee_code: {
-                  contains: search.trim(),
-                  mode: "insensitive" as const,
-                },
-              },
-              {
-                email: {
-                  contains: search.trim(),
-                  mode: "insensitive" as const,
-                },
-              },
-            ],
-          },
-        ]
-        : []),
-
-      // Department filter
-      ...(department !== "all"
-        ? [
-          {
-            departments: {
-              some: {
-                department: {
-                  is: {
-                    id: department,
-                  },
-                },
-              },
-            },
-          },
-        ]
-        : []),
-
-      // Salary status filter
-      ...(salaryStatus === "ACTIVE"
-        ? [
-          {
-            salaries: {
-              some: {
-                endDate: null,
-              },
-            },
-          },
-        ]
-        : salaryStatus === "ENDED"
-          ? [
-            {
-              salaries: {
-                some: {},
-                none: {
-                  endDate: null,
-                },
-              },
-            },
-          ]
-          : salaryStatus === "NOT_CONFIGURED"
-            ? [
-              {
-                salaries: {
-                  none: {},
-                },
-              },
-            ]
-            : []),
-    ],
+  const statusWhere: Record<string, Prisma.EmployeeWhereInput> = {
+    ACTIVE: { salaries: { some: current } },
+    SCHEDULED: { AND: [{ salaries: { none: current } }, { salaries: { some: upcoming } }] },
+    ENDED: { AND: [{ salaries: { some: {} } }, { salaries: { none: current } }, { salaries: { none: upcoming } }] },
+    NOT_CONFIGURED: { salaries: { none: {} } },
   };
 
-  const [employees, total] = await Promise.all([
+  const base: Prisma.EmployeeWhereInput = {
+    status: { notIn: EXITED_STATUSES },
+    ...(term && {
+      OR: [
+        { first_name: { contains: term, mode: "insensitive" } },
+        { middle_name: { contains: term, mode: "insensitive" } },
+        { last_name: { contains: term, mode: "insensitive" } },
+        { employee_code: { contains: term, mode: "insensitive" } },
+        { email: { contains: term, mode: "insensitive" } },
+        { job_title: { contains: term, mode: "insensitive" } },
+      ],
+    }),
+    ...(department !== "all" && { departments: { some: { department: { is: { id: department } } } } }),
+  };
+
+  const where: Prisma.EmployeeWhereInput =
+    salaryStatus in statusWhere ? { AND: [base, statusWhere[salaryStatus]] } : base;
+
+  const salarySelect = { id: true, annualBaseSalary: true, monthlyGross: true, paye: true, netPay: true, effectiveDate: true, endDate: true } as const;
+
+  const [employees, total, ...counts] = await Promise.all([
     prisma.employee.findMany({
       where,
-      skip,
+      skip: (page - 1) * limit,
       take: limit,
-
-      orderBy: [
-        { first_name: "asc" },
-        { last_name: "asc" },
-      ],
-
+      orderBy: [{ first_name: "asc" }, { last_name: "asc" }],
       select: {
         id: true,
         first_name: true,
@@ -205,105 +157,63 @@ export const getEmployeesWithSalary = async ({
         avatar_url: true,
         job_title: true,
         status: true,
-
-        departments: {
-          select: {
-            department: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-
-        salaries: {
-          orderBy: {
-            effectiveDate: "desc",
-          },
-          take: 1,
-          select: {
-            id: true,
-            annualBaseSalary: true,
-            monthlyGross: true,
-            paye: true,
-            netPay: true,
-            effectiveDate: true,
-            endDate: true,
-          },
-        },
+        departments: { select: { department: { select: { id: true, name: true } } } },
+        salaries: { orderBy: { effectiveDate: "desc" }, select: salarySelect },
       },
     }),
-
-    prisma.employee.count({
-      where,
-    }),
+    prisma.employee.count({ where }),
+    ...["ACTIVE", "SCHEDULED", "ENDED", "NOT_CONFIGURED"].map((status) =>
+      prisma.employee.count({ where: { AND: [base, statusWhere[status]] } })
+    ),
   ]);
+
+  const toMoney = (s: (typeof employees)[number]["salaries"][number]) => ({
+    id: s.id,
+    annualBaseSalary: Number(s.annualBaseSalary),
+    monthlyGross: Number(s.monthlyGross),
+    paye: Number(s.paye),
+    netPay: Number(s.netPay),
+    effectiveDate: s.effectiveDate,
+    endDate: s.endDate,
+  });
 
   const data = await Promise.all(
     employees.map(async (employee) => {
-      const latestSalary = employee.salaries[0] ?? null;
+      const covers = (s: { effectiveDate: Date; endDate: Date | null }) => s.effectiveDate <= today && (!s.endDate || s.endDate >= today);
+      const currentSalary = employee.salaries.find(covers) ?? null;
+      // The soonest salary that starts after today.
+      const upcomingSalary = [...employee.salaries].reverse().find((s) => s.effectiveDate > today) ?? null;
 
-      const isActiveSalary =
-        latestSalary !== null && latestSalary.endDate === null;
-
-      const salaryStatus = isActiveSalary
-        ? "ACTIVE"
-        : latestSalary
-          ? "ENDED"
-          : "NOT_CONFIGURED";
-
-      const avatarUrl = await getAvatarUrl(employee.avatar_url);
+      const status = currentSalary ? "ACTIVE" : upcomingSalary ? "SCHEDULED" : employee.salaries.length > 0 ? "ENDED" : "NOT_CONFIGURED";
 
       return {
         employeeId: employee.id,
-
         firstName: employee.first_name,
         middleName: employee.middle_name,
         lastName: employee.last_name,
-
-        employeeName: [
-          employee.first_name,
-          employee.middle_name,
-          employee.last_name,
-        ]
-          .filter(Boolean)
-          .join(" "),
-
+        employeeName: [employee.first_name, employee.middle_name, employee.last_name].filter(Boolean).join(" "),
         employeeCode: employee.employee_code,
-        avatarUrl,
+        avatarUrl: await getAvatarUrl(employee.avatar_url),
         jobTitle: employee.job_title,
         employmentStatus: employee.status,
-
-        departments: employee.departments.map(({ department }) => ({
-          id: department.id,
-          name: department.name,
-        })),
-
-        salary: isActiveSalary && latestSalary
-          ? {
-            id: latestSalary.id,
-            annualBaseSalary: Number(latestSalary.annualBaseSalary),
-            monthlyGross: Number(latestSalary.monthlyGross),
-            paye: Number(latestSalary.paye),
-            netPay: Number(latestSalary.netPay),
-            effectiveDate: latestSalary.effectiveDate,
-          }
-          : null,
-
-        salaryStatus,
+        departments: employee.departments.map(({ department }) => ({ id: department.id, name: department.name })),
+        salary: currentSalary ? toMoney(currentSalary) : null,
+        upcomingSalary: upcomingSalary ? toMoney(upcomingSalary) : null,
+        salaryStatus: status,
       };
     })
   );
 
+  const [active, scheduled, ended, notConfigured] = counts;
+
   return {
     data,
-
+    summary: { all: active + scheduled + ended + notConfigured, active, scheduled, ended, notConfigured },
     pagination: {
       page,
       limit,
       total,
-      totalPages: Math.ceil(total / limit),
+      totalPages: Math.max(1, Math.ceil(total / limit)),
       hasNextPage: page * limit < total,
       hasPreviousPage: page > 1,
     },

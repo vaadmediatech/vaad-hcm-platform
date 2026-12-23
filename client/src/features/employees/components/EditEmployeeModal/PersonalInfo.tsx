@@ -4,6 +4,7 @@ import { useGetStates } from "@/features/location/hooks/useGetStates";
 import type { ChangeEvent } from "react";
 import { Field, FieldGroup } from "./FormParts";
 import { a11y, inputClass, selectClass, type SectionProps } from "./formStyles";
+import { GENDER_OPTIONS } from "../../utils/gender";
 
 interface PersonalInfoProps extends SectionProps {
   /** Self-service: identity fields are read-only (HR manages them). */
@@ -51,15 +52,13 @@ const PersonalInfo = ({ form, errors, changed, handleChange, readOnlyIdentity = 
           <input id="middle_name" name="middle_name" value={form.middle_name ?? ""} onChange={handleChange}
             disabled={readOnlyIdentity} autoComplete="additional-name" className={inputClass} {...a11y("middle_name", errors)} />
         </Field>
-        <Field name="gender" label="Gender" {...field}>
+        <Field name="gender" label="Gender" hint="Some leave types depend on it." {...field}>
           <select id="gender" name="gender" value={form.gender ?? ""} onChange={handleChange}
             disabled={readOnlyIdentity} className={selectClass} {...a11y("gender", errors)}>
-            <option value="">Not specified</option>
-            <option value="Male">Male</option>
-            <option value="Female">Female</option>
-            {form.gender && !["Male", "Female"].includes(form.gender) && (
-              <option value={form.gender}>{form.gender}</option>
-            )}
+            <option value="">Not recorded</option>
+            {GENDER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
           </select>
         </Field>
         <Field name="date_of_birth" label="Date of birth" hint={hrOnly} {...field}>

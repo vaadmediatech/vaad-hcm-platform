@@ -1,287 +1,380 @@
-import { useState } from "react";
-import {
-    Dialog,
-    DialogBody,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog";
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertCircle, CheckCircle2, FileUp, Search, UploadCloud, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
-import { FileUp, Upload } from "lucide-react";
-import { useEmployee } from "@/features/employees/hooks/useEmployee";
-import { useUploadEmployeeDocument } from "../hooks/useUploadEmployeeDocuments";
+import { Textarea } from "@/components/ui/textarea";
 import ButtonLoader from "@/components/common/ButtonLoader";
-import { toast } from "sonner";
-import { useDocumentTypes } from "../hooks/useDocumentsTypes";
+import PersonAvatar from "@/components/common/PersonAvatar";
+import { getEmployees } from "@/features/employees/api/employees.api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useAuthStore } from "@/store/auth.store";
+import { cn } from "@/lib/utils";
+import { useDocumentTypes } from "../hooks/useDocumentQueries";
+import { errorMessage, useUploadDocument } from "../hooks/useDocumentMutations";
+import type { DocumentType } from "../types/documents.types";
+import { acceptFor, extensionList, extensionOf, formatSize, todayISO } from "../utils/documentFormat";
+import { FileIcon } from "./shared/DocumentBadges";
 
-interface UploadDocumentDialogProps {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
+interface Person {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
+  firstName?: string;
+  lastName?: string;
 }
 
-const UploadDocumentDialog = ({
-    open,
-    onOpenChange,
-}: UploadDocumentDialogProps) => {
+interface UploadDocumentDialogProps {
+  /** Upload for this person. Leave out: admin/HR choose someone; everyone else uploads their own. */
+  employee?: Person;
+  defaultTypeId?: string;
+  /** Custom trigger; leave out with `open` to control it yourself. */
+  trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
 
-    const { data: employees } = useEmployee({});
-    const { data: documentTypes } = useDocumentTypes();
-    const uploadDocumentMutation = useUploadEmployeeDocument();
+const requirementText = (type: DocumentType) =>
+  [extensionList(type.allowedExtensions), `up to ${type.maxSizeMb} MB`, type.hasExpiry ? "needs an expiry date" : null]
+    .filter(Boolean)
+    .join(" · ");
 
-    const [employeeId, setEmployeeId] = useState("");
-    const [documentTypeId, setDocumentTypeId] = useState("");
-    const [selectedFile, setSelectedFile] = useState<File | null>(null);
-    const [expiryDate, setExpiryDate] = useState("");
-    const [notes, setNotes] = useState("");
+/** Picks an employee (admin/HR uploading for someone else). */
+const PersonPicker = ({ value, onChange }: { value: Person | null; onChange: (person: Person | null) => void }) => {
+  const [search, setSearch] = useState("");
+  const debounced = useDebouncedValue(search, 250);
+  const { data, isFetching } = useQuery({
+    queryKey: ["employees", "picker", debounced],
+    queryFn: () => getEmployees({ search: debounced || undefined, limit: 6 }),
+    enabled: !value,
+  });
 
-    const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-
-        const file = event.target.files?.[0];
-
-        if (file) {
-            setSelectedFile(file);
-        }
-
-    };
-
-    const handleUpload = () => {
-
-        if (!employeeId || !documentTypeId || !selectedFile) {
-            toast.error("Please select an employee, document type, and file.");
-            return;
-        }
-
-        uploadDocumentMutation.mutate(
-            {
-                employeeId,
-                documentTypeId,
-                file: selectedFile,
-                expiryDate: expiryDate || undefined,
-                notes: notes || undefined,
-            },
-            {
-                onSuccess: () => {
-                    toast.success("Document uploaded successfully.");
-                    setEmployeeId("");
-                    setDocumentTypeId("");
-                    setSelectedFile(null);
-                    setExpiryDate("");
-                    setNotes("");
-                    onOpenChange(false);
-                },
-
-                onError: (error) => {
-                    toast.error(
-                        error instanceof Error
-                            ? error.message
-                            : "Failed to upload document."
-                    );
-                },
-            }
-        );
-    };
-
-    const isUploading = uploadDocumentMutation.isPending;
-
+  if (value) {
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent size="md">
-                {/* Header */}
-                    <DialogHeader icon={<FileUp />}>
-<DialogTitle>
-                                Upload Document
-                            </DialogTitle>
-
-                            <DialogDescription>
-                                Add a document to an employee's personnel record.
-                            </DialogDescription>
-</DialogHeader>
-
-                {/* Form */}
-                <DialogBody className="space-y-4">
-                    {/* Employee & Document Type */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div className="space-y-1.5">
-                            <Label
-                                htmlFor="employee"
-                                className="text-xs font-medium text-gray-700"
-                            >
-                                Employee
-                            </Label>
-
-                            <Select
-                                value={employeeId}
-                                onValueChange={setEmployeeId}
-                            >
-                                <SelectTrigger
-                                    id="employee"
-                                    className="h-10 w-full rounded-lg border-gray-200 bg-white text-sm"
-                                >
-                                    <SelectValue placeholder="Select employee" />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    {employees?.data.map((employee) => (
-                                        <SelectItem
-                                            key={employee.id}
-                                            value={employee.id}
-                                        >
-                                            {employee.first_name}{" "}
-                                            {employee.last_name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-
-                        <div className="space-y-1.5">
-                            <Label
-                                htmlFor="documentType"
-                                className="text-xs font-medium text-gray-700"
-                            >
-                                Document Type
-                            </Label>
-
-                            <Select
-                                value={documentTypeId}
-                                onValueChange={setDocumentTypeId}
-                            >
-                                <SelectTrigger
-                                    id="documentType"
-                                    className="h-10 w-full rounded-lg border-gray-200 bg-white text-sm"
-                                >
-                                    <SelectValue placeholder="Select type" />
-                                </SelectTrigger>
-
-                                <SelectContent>
-                                    {documentTypes?.map((type) => (
-                                        <SelectItem
-                                            key={type.id}
-                                            value={type.id}
-                                        >
-                                            {type.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </div>
-                    {/* File Upload */}
-                    <div className="space-y-1.5">
-                        <label htmlFor="file" className="group grid h-20 w-full min-w-0 cursor-pointer grid-cols-[36px_minmax(0,1fr)] items-center gap-3 overflow-hidden rounded-lg border-2 border-dashed border-gray-200 bg-gray-50/60 px-4 transition hover:border-primary/40 hover:bg-primary/5">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-gray-400 shadow-sm ring-1 ring-gray-100 group-hover:text-primary">
-                                <Upload className="h-4 w-4" />
-                            </div>
-
-                            <div className="min-w-0 overflow-hidden">
-                                <p
-                                    title={selectedFile?.name}
-                                    style={{
-                                        display: "block",
-                                        maxWidth: "100%",
-                                        overflow: "hidden",
-                                        textOverflow: "ellipsis",
-                                        whiteSpace: "nowrap",
-                                    }}
-                                    className="text-sm font-medium text-gray-700"
-                                >
-                                    {selectedFile?.name || "Click to upload"}
-                                </p>
-
-                                <p className="text-xs text-gray-500">
-                                    PDF, JPG, JPEG or PNG
-                                </p>
-                            </div>
-
-                            <Input
-                                id="file"
-                                type="file"
-                                accept=".pdf,.jpg,.jpeg,.png"
-                                onChange={handleFileChange}
-                                className="hidden"
-                            />
-                        </label>
-                    </div>
-                    {/* Expiry & Notes */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div className="space-y-1.5">
-                            <Label
-                                htmlFor="expiryDate"
-                                className="text-xs font-medium text-gray-700"
-                            >
-                                Expiry Date
-                            </Label>
-
-                            <Input
-                                id="expiryDate"
-                                type="date"
-                                value={expiryDate}
-                                onChange={(event) => setExpiryDate(event.target.value)}
-                                className="h-10 rounded-lg border-gray-200 text-sm"
-                            />
-                        </div>
-
-                        <div className="space-y-1.5">
-                            <Label
-                                htmlFor="notes"
-                                className="text-xs font-medium text-gray-700"
-                            >
-                                Notes
-                            </Label>
-
-                            <Input
-                                id="notes"
-                                value={notes}
-                                onChange={(event) => setNotes(event.target.value)}
-                                placeholder="Optional note"
-                                maxLength={500}
-                                className="h-10 rounded-lg border-gray-200 text-sm"
-                            />
-                        </div>
-                    </div>
-
-                    <p className="-mt-1 text-[11px] text-gray-400">
-                        Maximum file size depends on the selected document type.
-                    </p>
-                </DialogBody>
-
-                {/* Footer */}
-              <DialogFooter>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => onOpenChange(false)}
-                        disabled={isUploading}
-                        className="h-9 rounded-lg border-gray-200 bg-white px-4 text-sm cursor-pointer"
-                    >
-                        Cancel
-                    </Button>
-
-                    <Button
-                        type="button"
-                        onClick={handleUpload}
-                        disabled={!employeeId || !documentTypeId || !selectedFile || isUploading
-                        }
-                        className="h-9 rounded-lg px-4 text-sm text-white shadow-sm"
-                    >
-                        <Upload className="mr-2 h-3.5 w-3.5" />
-                        {isUploading ? <ButtonLoader text="Uploading..." /> : "Upload Document"}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <PersonAvatar firstName={value.firstName} lastName={value.lastName} avatarUrl={value.avatarUrl} size="sm" />
+          <span className="truncate text-sm font-medium text-slate-900">{value.name}</span>
+        </div>
+        <button type="button" onClick={() => onChange(null)} className="cursor-pointer text-xs font-medium text-[#1078A9] hover:underline">
+          Change
+        </button>
+      </div>
     );
+  }
+
+  const people = data?.data ?? [];
+  return (
+    <div className="overflow-hidden rounded-lg border border-slate-200">
+      <div className="relative border-b border-slate-100">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+        <input
+          autoFocus
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search by name or email"
+          aria-label="Search employees"
+          className="h-10 w-full bg-transparent pr-3 pl-9 text-sm outline-none placeholder:text-slate-400"
+        />
+      </div>
+      <ul className="max-h-52 overflow-y-auto py-1">
+        {people.map((person) => (
+          <li key={person.id}>
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  id: person.id,
+                  name: `${person.first_name} ${person.last_name}`,
+                  firstName: person.first_name,
+                  lastName: person.last_name,
+                  avatarUrl: person.avatar_url,
+                })
+              }
+              className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition hover:bg-slate-50"
+            >
+              <PersonAvatar firstName={person.first_name} lastName={person.last_name} avatarUrl={person.avatar_url} size="sm" />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-slate-900">
+                  {person.first_name} {person.last_name}
+                </span>
+                <span className="block truncate text-xs text-slate-500">{person.job_title || person.email}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+        {!isFetching && people.length === 0 && <li className="px-3 py-4 text-center text-xs text-slate-500">No one found.</li>}
+      </ul>
+    </div>
+  );
+};
+
+const UploadDocumentDialog = ({ employee, defaultTypeId = "", trigger, open: controlledOpen, onOpenChange }: UploadDocumentDialogProps) => {
+  const user = useAuthStore((state) => state.user);
+  const isStaff = user?.role === "admin" || user?.role === "hr";
+  const choosesPerson = isStaff && !employee;
+
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    onOpenChange?.(next);
+    if (controlledOpen === undefined) setInternalOpen(next);
+  };
+
+  const [person, setPerson] = useState<Person | null>(employee ?? null);
+  const [typeId, setTypeId] = useState(defaultTypeId);
+  const [file, setFile] = useState<File | null>(null);
+  const [expiryDate, setExpiryDate] = useState("");
+  const [notes, setNotes] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const { data: allTypes = [], isLoading: typesLoading } = useDocumentTypes();
+  const types = useMemo(() => allTypes.filter((type) => type.isActive), [allTypes]);
+  const type = types.find((t) => t.id === typeId);
+  const upload = useUploadDocument();
+
+  // Opening with a preselected type (e.g. from the checklist) starts from it.
+  const [openedWith, setOpenedWith] = useState<string | null>(open ? defaultTypeId : null);
+  const openKey = open ? defaultTypeId : null;
+  if (openKey !== openedWith) {
+    setOpenedWith(openKey);
+    if (openKey !== null) setTypeId(openKey);
+  }
+
+  const reset = () => {
+    setPerson(employee ?? null);
+    setTypeId(defaultTypeId);
+    setFile(null);
+    setExpiryDate("");
+    setNotes("");
+  };
+
+  const fileProblem = useMemo(() => {
+    if (!file || !type) return null;
+    if (!type.allowedExtensions.includes(extensionOf(file.name) as never)) {
+      return `${type.name} must be ${extensionList(type.allowedExtensions)}.`;
+    }
+    if (file.size > type.maxSizeMb * 1024 * 1024) return `The file is larger than ${type.maxSizeMb} MB.`;
+    return null;
+  }, [file, type]);
+
+  const expiryProblem = type?.hasExpiry && expiryDate && expiryDate < todayISO() ? "That date has already passed." : null;
+  const canSubmit =
+    !!type && !!file && !fileProblem && (!type.hasExpiry || (!!expiryDate && !expiryProblem)) && (!choosesPerson || !!person);
+
+  const pickFile = (picked: File | undefined | null) => {
+    if (picked) setFile(picked);
+  };
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+    pickFile(event.dataTransfer.files?.[0]);
+  };
+
+  const submit = async () => {
+    if (!canSubmit || !type || !file) return;
+    const forSomeoneElse = person && person.id !== user?.id;
+    try {
+      await upload.mutateAsync({
+        employeeId: person?.id,
+        documentTypeId: type.id,
+        file,
+        expiryDate: type.hasExpiry ? expiryDate : undefined,
+        notes,
+      });
+      toast.success(
+        isStaff && forSomeoneElse
+          ? `${type.name} added to ${person!.name}'s documents`
+          : `${type.name} uploaded. HR will review it.`
+      );
+      reset();
+      setOpen(false);
+    } catch (error) {
+      toast.error(errorMessage(error, "The upload failed."));
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (upload.isPending) return;
+        if (!next) reset();
+        setOpen(next);
+      }}
+    >
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
+      <DialogContent size="md">
+        <DialogHeader icon={<FileUp />}>
+          <DialogTitle>Upload a document</DialogTitle>
+          <DialogDescription>
+            {employee
+              ? `For ${employee.name}.`
+              : choosesPerson
+                ? "Documents you add for someone else are approved straight away."
+                : "HR reviews it and you're notified of the decision."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogBody className="space-y-5">
+          {choosesPerson && (
+            <div className="space-y-1.5">
+              <Label className="text-xs text-slate-600">Employee</Label>
+              <PersonPicker value={person} onChange={setPerson} />
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="doc-type" className="text-xs text-slate-600">
+              Document type
+            </Label>
+            <select
+              id="doc-type"
+              value={typeId}
+              onChange={(event) => setTypeId(event.target.value)}
+              disabled={typesLoading}
+              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus-visible:border-[#1078A9] focus-visible:ring-4 focus-visible:ring-[#1078A9]/10"
+            >
+              <option value="">{typesLoading ? "Loading…" : "Choose a document type"}</option>
+              {types.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                  {t.isRequired ? " (required)" : ""}
+                </option>
+              ))}
+            </select>
+            {type && <p className="text-[11px] text-slate-500">{requirementText(type)}</p>}
+            {!typesLoading && types.length === 0 && (
+              <p className="text-xs text-slate-500">No document types are being collected yet.</p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs text-slate-600">File</Label>
+            {file ? (
+              <div
+                className={cn(
+                  "flex items-center gap-3 rounded-lg border px-3 py-2.5",
+                  fileProblem ? "border-rose-200 bg-rose-50/50" : "border-slate-200"
+                )}
+              >
+                <FileIcon fileName={file.name} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-slate-900">{file.name}</p>
+                  <p className="text-xs text-slate-500">{formatSize(file.size / (1024 * 1024))}</p>
+                </div>
+                {!fileProblem && type && <CheckCircle2 className="size-4 text-emerald-600" aria-label="File looks good" />}
+                <button
+                  type="button"
+                  onClick={() => setFile(null)}
+                  aria-label="Remove file"
+                  className="cursor-pointer rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={onDrop}
+                className={cn(
+                  "flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-7 text-center transition",
+                  dragging ? "border-[#1078A9] bg-sky-50" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                )}
+              >
+                <UploadCloud className="size-6 text-slate-400" />
+                <span className="text-sm font-medium text-slate-700">
+                  Drop the file here or <span className="text-[#1078A9]">browse</span>
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {type ? requirementText(type) : "PDF, JPG or PNG work best"}
+                </span>
+              </button>
+            )}
+            <input
+              ref={inputRef}
+              type="file"
+              className="hidden"
+              accept={type ? acceptFor(type.allowedExtensions) : undefined}
+              onChange={(event) => {
+                pickFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            {fileProblem && (
+              <p className="flex items-center gap-1.5 text-xs text-rose-700">
+                <AlertCircle className="size-3.5" />
+                {fileProblem}
+              </p>
+            )}
+          </div>
+
+          {type?.hasExpiry && (
+            <div className="space-y-1.5">
+              <Label htmlFor="doc-expiry" className="text-xs text-slate-600">
+                Expiry date
+              </Label>
+              <Input
+                id="doc-expiry"
+                type="date"
+                min={todayISO()}
+                value={expiryDate}
+                onChange={(event) => setExpiryDate(event.target.value)}
+                className="h-10"
+              />
+              <p className={cn("text-[11px]", expiryProblem ? "text-rose-700" : "text-slate-500")}>
+                {expiryProblem ?? "As printed on the document. We'll send a reminder before it expires."}
+              </p>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="doc-notes" className="text-xs text-slate-600">
+              Note <span className="font-normal text-slate-400">(optional)</span>
+            </Label>
+            <Textarea
+              id="doc-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              maxLength={500}
+              rows={2}
+              placeholder="Anything HR should know"
+              className="text-sm"
+            />
+          </div>
+        </DialogBody>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={upload.isPending}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={submit} disabled={!canSubmit || upload.isPending}>
+            {upload.isPending ? <ButtonLoader text="Uploading…" /> : "Upload"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 };
 
 export default UploadDocumentDialog;

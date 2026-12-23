@@ -68,7 +68,11 @@ app.use("/api/payrolls", payrollRouter);
 app.use("/api/payslips", payslipsRouter);
 
 
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.get("/api-docs.json", (_req, res) => { res.json(swaggerSpec); });
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+  customSiteTitle: "VAAD HR API",
+  swaggerOptions: { persistAuthorization: true, docExpansion: "none" },
+}));
 
 app.get('/', (_req, res) => {
     res.send('Api is working perfectly');

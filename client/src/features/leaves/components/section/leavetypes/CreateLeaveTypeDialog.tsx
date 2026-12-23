@@ -21,6 +21,8 @@ import { Switch } from "@/components/ui/switch";
 
 import { useCreateLeaveType } from "@/features/leaves/hooks/useCreatLeaveTypes";
 import ButtonLoader from "@/components/common/ButtonLoader";
+import { EMPTY_ELIGIBILITY } from "@/features/leaves/utils/leaveEligibility";
+import LeaveEligibilityFields from "./LeaveEligibilityFields";
 
 const CreateLeaveTypeDialog = () => {
     const [open, setOpen] = useState(false);
@@ -28,6 +30,7 @@ const CreateLeaveTypeDialog = () => {
     const [isPaid, setIsPaid] = useState(false);
     const [requiresDocument, setRequiresDocument] = useState(false);
     const [carriesOver, setCarriesOver] = useState(false);
+    const [eligibility, setEligibility] = useState(EMPTY_ELIGIBILITY);
 
     const { mutateAsync: createLeaveType, isPending } = useCreateLeaveType();
 
@@ -46,6 +49,7 @@ const CreateLeaveTypeDialog = () => {
                 max_carryover_days: carriesOver
                     ? Number(maxCarryoverDays || 0)
                     : 0,
+                ...eligibility,
             };
 
             await createLeaveType(payload);
@@ -59,6 +63,7 @@ const CreateLeaveTypeDialog = () => {
             setIsPaid(true);
             setRequiresDocument(false);
             setCarriesOver(false);
+            setEligibility(EMPTY_ELIGIBILITY);
 
         } catch (error) {
             if (axios.isAxiosError(error)) {
@@ -232,6 +237,8 @@ const CreateLeaveTypeDialog = () => {
                             )}
                         </div>
                     </section>
+
+                    <LeaveEligibilityFields value={eligibility} onChange={setEligibility} disabled={isPending} />
                 </DialogBody>
 
                 {/* Footer */}

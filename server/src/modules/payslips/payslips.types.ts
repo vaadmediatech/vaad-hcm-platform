@@ -2,6 +2,9 @@ export type GeneratePayrollPayslipsResult = {
     payrollId: string;
     totalEmployees: number;
     readyCount: number;
+    failedCount: number;
+    /** Employees whose payslip was created by this run (to notify). */
+    newlyReadyEmployeeIds: string[];
 };
 
 export type PayslipLine = {
@@ -12,9 +15,16 @@ export type PayslipLine = {
 export type PayslipPdfInput = {
     month: number;
     year: number;
+    /** When the run was marked as paid. */
+    paidOn?: Date | null;
     employeeName: string;
     employeeNumber: string | null;
+    jobTitle?: string | null;
     departmentNames: string[];
+    bankName?: string | null;
+    /** Already masked, e.g. "•••• 1234". */
+    accountNumber?: string | null;
+    payeId?: string | null;
     components: PayslipLine[];
     earnings: PayslipLine[];
     monthlyGross: string;

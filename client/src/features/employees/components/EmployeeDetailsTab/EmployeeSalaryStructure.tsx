@@ -90,6 +90,7 @@ const EmployeeSalaryStructure = ({
             {/* Salary history always remains visible */}
             <SalaryHistory
                 employeeId={employeeId}
+                current={salary}
                 onViewDetails={(historySalary) => {
                     setSelectedHistorySalary(historySalary);
                     setIsHistoryDetailsOpen(true);

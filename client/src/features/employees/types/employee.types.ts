@@ -1,3 +1,4 @@
+import type { Gender } from "../utils/gender";
 export type EmployeeRole =
   | "employee"
   | "manager"
@@ -149,6 +150,7 @@ export interface CreateEmployeePayload {
   hire_date: string;
   employment_type: EmploymentType;
   contract_end_date?: string;
+  gender?: Gender;
 }
 
 export interface ContractEndingItem {

@@ -1,119 +1,104 @@
+import { Palmtree, Plane } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import PersonAvatar from "@/components/common/PersonAvatar";
-import ErrorState from "@/components/common/ErrorState";
-import { useCurrentlyOnLeaves} from "../../../hooks/useCurrentlyOnLeaves";
-import GlobalListSkeleton from "@/features/dashboard/components/GlobalListSkeleton";
+import { useCurrentlyOnLeaves } from "@/features/leaves/hooks/useCurrentlyOnLeaves";
+import type { LeaveRequestSummary } from "@/features/leaves/types/leave.types";
+import { formatLeaveRange, relativeReturn, relativeStart, typeColour } from "@/features/leaves/utils/leaveFormat";
+import { cn } from "@/lib/utils";
+import LeavePanel, { PanelEmpty } from "../../shared/LeavePanel";
 
-const CurrentlyOnLeaves = () => {
-  const { data, isLoading, error, refetch } = useCurrentlyOnLeaves();
-
-  if (error) {
-    return (
-      <ErrorState
-        message="Unable to load upcoming leaves."
-        onRetry={refetch}
+const Person = ({ leave, current }: { leave: LeaveRequestSummary; current: boolean }) => (
+  <li className="flex items-center gap-3 px-5 py-3">
+    <div className="relative">
+      <PersonAvatar
+        firstName={leave.employee.first_name}
+        lastName={leave.employee.last_name}
+        avatarUrl={leave.employee.avatar_url}
+        size="sm"
       />
-    );
-  }
+      <span
+        aria-hidden="true"
+        className={cn("absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-white", typeColour(leave.leaveType.name).bar)}
+      />
+    </div>
+    <div className="min-w-0 flex-1">
+      <p className="truncate text-sm font-medium text-slate-900">
+        {leave.employee.first_name} {leave.employee.last_name}
+      </p>
+      <p className="truncate text-xs text-slate-500">
+        {leave.leaveType.name} · {formatLeaveRange(leave.start_date, leave.end_date)}
+      </p>
+    </div>
+    <span
+      className={cn(
+        "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+        current ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-600"
+      )}
+    >
+      {current ? relativeReturn(leave.end_date) : relativeStart(leave.start_date)}
+    </span>
+  </li>
+);
 
-  if (isLoading) {
-    return <GlobalListSkeleton />;
-  }
-
-  const requests = data?.data ?? [];
+/* Who is out today, and who is going on approved leave in the next 30 days. */
+const CurrentlyOnLeaves = () => {
+  const { data, isLoading, isError, refetch } = useCurrentlyOnLeaves(30);
+  const leaves = data?.data ?? [];
+  const now = leaves.filter((leave) => leave.is_current);
+  const soon = leaves.filter((leave) => !leave.is_current);
 
   return (
-   <div className="w-full rounded-xl border border-gray-200 bg-white">
-    {/* Header */}
-    <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
-        <div>
-          <h2 className="text-base font-semibold text-[#121417]">
-            Currently on Leave
-          </h2>
-
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Employees who are currently on leave
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="text-xs font-medium text-[#1078A9] transition hover:text-[#0d658e]"
-        >
-          View all
-        </button>
-      </div>
-
-      {/* Requests */}
-      {requests.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center px-5 py-10 text-center">
-          <div>
-            <p className="text-sm font-medium text-[#121417]">
-              No upcoming leave
-            </p>
-
-            <p className="mt-1 text-xs text-muted-foreground">
-              There are no approved leaves in the next 30 days.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="flex-1 divide-y divide-gray-100">
-          {requests.map((request) => {
-            const employeeName = `${request.employee.first_name} ${request.employee.last_name}`;
-
-            const startDate = new Date(
-              request.start_date
-            ).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            });
-
-            const endDate = new Date(
-              request.end_date
-            ).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            });
-
-            return (
-              <div
-                key={request.id}
-                className="grid grid-cols-[auto_minmax(0,1fr)_minmax(140px,1fr)] items-center gap-4 px-5 py-4 transition hover:bg-gray-50"
-              >
-                {/* Avatar */}
-                <PersonAvatar
-                  firstName={request.employee.first_name}
-                  lastName={request.employee.last_name}
-                  avatarUrl={request.employee.avatar_url}
-                />
-
-                {/* Employee + Leave */}
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[#121417]">
-                    {employeeName}
-                  </p>
-
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {request.leaveType.name}
-                  </p>
-                </div>
-
-                {/* Dates */}
-                <div className="min-w-0 text-right">
-                  <p className="truncate text-xs font-medium text-[#121417]">
-                    {startDate} – {endDate}
-                  </p>
-
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {request.total_days} days
-                  </p>
-                </div>
+    <LeavePanel title="Who's out" description="Today and the next 30 days" icon={<Plane />}>
+      {isLoading ? (
+        <div className="space-y-4 p-5">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-3">
+              <Skeleton className="size-8 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-3.5 w-32" />
+                <Skeleton className="h-3 w-44" />
               </div>
-            );
-          })}
+            </div>
+          ))}
+        </div>
+      ) : isError ? (
+        <div className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-rose-600">
+          Couldn't load.
+          <button type="button" onClick={() => void refetch()} className="font-medium underline">
+            Retry
+          </button>
+        </div>
+      ) : leaves.length === 0 ? (
+        <PanelEmpty icon={<Palmtree />} title="Everyone's in" description="No approved leave today or in the next 30 days." />
+      ) : (
+        <div className="max-h-[420px] overflow-y-auto">
+          {now.length > 0 && (
+            <>
+              <p className="bg-slate-50/70 px-5 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                Out today · {now.length}
+              </p>
+              <ul className="divide-y divide-slate-100">
+                {now.map((leave) => (
+                  <Person key={leave.id} leave={leave} current />
+                ))}
+              </ul>
+            </>
+          )}
+          {soon.length > 0 && (
+            <>
+              <p className="bg-slate-50/70 px-5 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                Coming up · {soon.length}
+              </p>
+              <ul className="divide-y divide-slate-100">
+                {soon.map((leave) => (
+                  <Person key={leave.id} leave={leave} current={false} />
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
-    </div>
+    </LeavePanel>
   );
 };
 

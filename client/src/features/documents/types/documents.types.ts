@@ -1,86 +1,103 @@
-export interface DocumentStats {
-  total: number;
-  pending: number;
-  verified: number;
-  rejected: number;
-}
-
-export interface DocumentStatsResponse {
-  success: boolean;
-  message: string;
-  data: DocumentStats;
-}
-
 export type DocumentStatus = "pending" | "approved" | "rejected";
+export type ExpiryStatus = "none" | "valid" | "expiring" | "expired";
+export type DocumentCategory =
+  | "identity"
+  | "contract"
+  | "compliance"
+  | "certificate"
+  | "employment"
+  | "onboarding"
+  | "other";
+export type FileExtension = "pdf" | "jpg" | "jpeg" | "png" | "doc" | "docx";
 
-export interface RecentDocumentEmployee {
-    name: string;
-    avatar: string;
-}
-
-export interface RecentDocument {
-    id: string;
-    fileName: string;
-    uploadedAt: string;
-    status: DocumentStatus;
-    employee: RecentDocumentEmployee;
-}
-
-export interface RecentDocumentsResponse {
-    success: boolean;
-    message: string;
-    data: RecentDocument[];
-}
-
-export interface ExpiringDocumentEmployee {
-  name: string;
-  avatar: string;
-}
-
-export interface ExpiringDocument {
+export interface DocumentType {
   id: string;
-  fileName: string;
-  expiryDate: string;
-  employee: ExpiringDocumentEmployee;
+  name: string;
+  description: string | null;
+  category: DocumentCategory;
+  isRequired: boolean;
+  hasExpiry: boolean;
+  allowedExtensions: FileExtension[];
+  maxSizeMb: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** Admin/HR only. */
+  documentCount?: number;
 }
 
-export interface ExpiringDocumentsResponse {
-  success: boolean;
-  message: string;
-  data: ExpiringDocument[];
+export interface DocumentTypePayload {
+  name: string;
+  category: DocumentCategory;
+  description?: string | null;
+  isRequired: boolean;
+  hasExpiry: boolean;
+  allowedExtensions: FileExtension[];
+  maxSizeMb: number;
+  isActive?: boolean;
 }
 
-export interface DocumentEmployee {
+export interface DocumentPerson {
+  id: string;
   first_name: string;
   last_name: string;
+  email: string;
+  job_title: string | null;
   avatar_url: string | null;
 }
 
-
-
-export interface Document {
+/** A document as every list returns it. */
+export interface EmployeeDocument {
   id: string;
   employeeId: string;
   fileName: string;
-  fileUrl: string;
-  fileSizeMb: string;
-  uploadedAt: string;
+  fileSizeMb: number | null;
+  status: DocumentStatus;
+  /** Upload note, or the rejection reason once rejected. */
+  notes: string | null;
   expiryDate: string | null;
-  status: "pending" | "approved" | "rejected";
-  documentType: DocumentType;
-  employee: DocumentEmployee;
+  expiry_status: ExpiryStatus;
+  /** The newest non-rejected upload for this person and type. */
+  is_current: boolean;
+  uploadedAt: string;
+  verifiedAt: string | null;
+  verified_by_name: string | null;
+  uploaded_by_name: string | null;
+  uploaded_by_self: boolean;
+  documentType: {
+    id: string;
+    name: string;
+    category: DocumentCategory;
+    hasExpiry: boolean;
+    isRequired: boolean;
+  };
+  employee: DocumentPerson;
 }
 
-export interface DocsFilters {
-  search?: string;
-  status?: "pending" | "approved" | "rejected";
-  document_type_id?: string;
-  employee_id?: string;
-  page?: number;
-  limit?: number;
+export interface ExpiringDocument extends EmployeeDocument {
+  days_left: number;
 }
 
-export interface DocumentPagination {
+export interface DocumentDetails extends EmployeeDocument {
+  previewUrl: string | null;
+  mimeType: string;
+  history: {
+    id: string;
+    fileName: string;
+    status: DocumentStatus;
+    uploadedAt: string;
+    expiryDate: string | null;
+  }[];
+}
+
+export interface StatusCounts {
+  all: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+}
+
+export interface Pagination {
   page: number;
   limit: number;
   total: number;
@@ -89,184 +106,94 @@ export interface DocumentPagination {
   hasPreviousPage: boolean;
 }
 
-export interface PaginatedDocuments {
-  data: Document[];
-  pagination: DocumentPagination;
-}
-
-export interface DocumentsResponse {
+export interface DocumentListResponse {
   success: boolean;
-  message: string;
-  data: PaginatedDocuments;
+  data: EmployeeDocument[];
+  counts: StatusCounts;
+  pagination: Pagination;
 }
 
-export interface DocumentDetails {
+export interface DocumentListFilters {
+  status?: DocumentStatus;
+  search?: string;
+  document_type_id?: string;
+  employee_id?: string;
+  expiry?: "expiring" | "expired";
+  page?: number;
+  limit?: number;
+}
+
+export interface ComplianceByType {
   id: string;
-  employeeId: string;
-  employee: {
-    name:string
-    avatar_url: string;
-    department: string | null;
+  name: string;
+  complete: number;
+  pending: number;
+  missing: number;
+}
+
+export interface DocumentStats {
+  total: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+  expiring: number;
+  expired: number;
+  compliance: {
+    activeEmployees: number;
+    requiredTypes: number;
+    employeesComplete: number;
+    missingItems: number;
+    byType: ComplianceByType[];
   };
-  fileName: string;
-  fileUrl: string;
-  fileSizeMb: string;
-  status: DocumentStatus;
-  expiryDate: string | null;
-  notes: string | null;
-  uploadedAt: string;
-  documentType: {
+}
+
+export interface MyDocumentStats {
+  total: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+  required: number;
+  complete: number;
+  needsAttention: number;
+}
+
+export type ChecklistState = "missing" | "pending" | "rejected" | "approved" | "expiring" | "expired";
+
+export interface ChecklistItem {
+  documentType: Pick<DocumentType, "id" | "name" | "category" | "hasExpiry" | "allowedExtensions" | "maxSizeMb">;
+  state: ChecklistState;
+  document: {
     id: string;
-    name: string;
-  };
-  verified_by_name: string | null;
-  expiry_status: "ok" | "expired" | "expiring_soon";
+    status: DocumentStatus;
+    expiryDate: string | null;
+    uploadedAt: string;
+    notes: string | null;
+  } | null;
 }
 
-export interface EmployeeDocument {
-  id: string;
-  employeeId: string;
-  documentTypeId: string;
-  fileName: string;
-  fileUrl: string | null;
-  fileSizeMb: number;
-  expiryDate: string | null;
-  notes: string | null;
-  uploadedBy: string;
-  verifiedBy: string | null;
-  verifiedAt: string | null;
-  uploadedAt: string;
-  updatedAt: string;
-  status: DocumentStatus;
-  documentType: DocumentType;
-  employee?: {
-    first_name: string;
-    last_name: string;
-    email: string;
-    avatar_url: string | null;
-  };
+export interface DocumentChecklist {
+  items: ChecklistItem[];
+  required: number;
+  complete: number;
+  needsAction: number;
 }
 
-export interface UploadDocumentResponse {
-  success: boolean;
-  message: string;
-  data: EmployeeDocument;
-}
-
-export interface UploadDocumentPayload {
-  employeeId: string;
+export interface UploadDocumentInput {
+  /** Leave out to upload for yourself. */
+  employeeId?: string;
   documentTypeId: string;
   file: File;
   expiryDate?: string;
   notes?: string;
 }
 
-export type DocumentCategory =
-  | "identity"
-  | "contract"
-  | "employment"
-  | "compliance"
-  | "certificate"
-  | "onboarding"
-  | "other";
-
-export interface DocumentType {
-    id: string;
-    name: string;
-    category: DocumentCategory;
-    description: string | null;
-    isRequired: boolean;
-    hasExpiry: boolean;
-    allowedExtensions: string[];
-    maxSizeMb: number;
-    isActive: boolean;
-    createdAt: string;
-    updatedAt: string;
+export interface ApiEnvelope<T> {
+  success: boolean;
+  message?: string;
+  data: T;
 }
 
-export type DocumentTypeFilters = {
-  search?: string;
-  requirement?: "required" | "optional";
-  status?: "active" | "inactive";
-};
-
-export interface CreateDocumentTypeDto {
-    name: string;
-    category: DocumentCategory;
-    description?: string;
-    isRequired?: boolean;
-    hasExpiry?: boolean;
-}
-
-export interface GetDocumentTypesResponse {
-    success: boolean;
-    message: string;
-    data: DocumentType[];
-}
-
-
-export interface MyDocumentStats {
-    total: number;
-    approved: number;
-    pending: number;
-    needsAttention: number;
-}
-
-export interface MyDocument {
-    id: string;
-    employeeId: string;
-    fileName: string;
-    fileUrl: string | null;
-    fileSizeMb: number;
-    status: DocumentStatus;
-    expiryDate: string | null;
-    notes: string | null;
-    uploadedAt: string;
-    documentType: {
-        id: string;
-        name: string;
-    };
-    verified_by_name: string | null;
-    expiry_status: "ok" | "expired" | "expiring_soon";
-}
-
-export interface MyDocumentsResponse {
-    success: boolean;
-    message: string;
-    data: MyDocument[];
-}
-
-export interface UpdateDocumentTypePayload {
-    id: string;
-    name?: string;
-    category?: DocumentCategory;
-    description?: string | null;
-    isRequired?: boolean;
-    hasExpiry?: boolean;
-    allowedExtensions?: string[];
-    maxSizeMb?: number;
-}
-
-export interface UpdateDocumentTypeStatusPayload {
-    id: string;
-    isActive: boolean;
-}
-
-export interface DeleteDocumentTypePayload {
-    id: string;
-}
-
-export interface DocumentTypeResponse {
-    success: boolean;
-    message: string;
-    data: DocumentType;
-}
-
-export interface DeleteDocumentTypeResponse {
-    success: boolean;
-    message: string;
-    data: {
-        id: string;
-        name: string;
-    };
+export interface ApiError {
+  code?: string;
+  message?: string;
 }

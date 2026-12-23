@@ -2,6 +2,7 @@ import { AxiosError } from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { approveOrRejectLeaveRequest } from "../api/leave.api";
+import { invalidateLeaveData } from "./leaveCache";
 import type { ApiError, ApproveOrRejectLeaveRequestPayload } from "../types/leave.types";
 
 
@@ -19,30 +20,12 @@ export const useApproveOrRejectLeaveRequest = () => {
 
         onSuccess: (_, variables) => {
             if (variables.payload.action === "APPROVE") {
-                toast.success("Leave request approved successfully");
+                toast.success("Leave approved. The employee has been notified.");
             } else {
-                toast.success("Leave request rejected successfully");
+                toast.success("Leave declined. The employee has been notified.");
             }
             
-            // Refresh dashboard statistics
-            queryClient.invalidateQueries({
-                queryKey: ["dashboard-stats"],
-            });
-
-            // Refresh all leave requests
-            queryClient.invalidateQueries({
-                queryKey: ["leave-requests"],
-            });
-
-            // Refresh leave balances
-            queryClient.invalidateQueries({
-                queryKey: ["leave-balances"],
-            });
-
-            // Refresh the currently opened leave request
-            queryClient.invalidateQueries({
-                queryKey: ["leave-request", variables.id],
-            });
+            void invalidateLeaveData(queryClient);
         },
 
         onError: (error: AxiosError<ApiError>) => {

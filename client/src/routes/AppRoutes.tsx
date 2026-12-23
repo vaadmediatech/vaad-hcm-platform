@@ -24,6 +24,7 @@ import SettingsPage from "@/pages/settings/SettingsPage";
 import { useAuthStore } from "@/store/auth.store";
 import { getDashboardRoute } from "@/utils/getDashboardRoute";
 import MyDocumentsPage from "@/pages/MyDocumentsPage";
+import MyPayslipsPage from "@/pages/MyPayslipsPage";
 import DepartmentDetailsPage from "@/pages/DepartmentDetailsPage";
 import MyProfile from "@/pages/MyProfile";
 import EmployeeLeavePage from "@/pages/EmployeeLeavePage";
@@ -80,13 +81,14 @@ export const AppRoutes = () => {
                   <Route path="/departments/:departmentId" element={<DepartmentDetailsPage />} />
                </Route>
 
-               {/* HR + MANAGER + EMPLOYEE */}
+               {/* EVERYONE: own documents */}
                <Route
                   element={
-                     <RoleRoute allowedRoles={["hr", "manager", "employee"]} />
+                     <RoleRoute allowedRoles={["admin", "hr", "manager", "employee"]} />
                   }
                >
                   <Route path="/my-documents" element={<MyDocumentsPage />} />
+                  <Route path="/my-payslips" element={<MyPayslipsPage />} />
                
                </Route>
 

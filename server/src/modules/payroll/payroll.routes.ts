@@ -1,22 +1,39 @@
 import express from "express";
 import { authenticate } from "../../middlewares/auth.ts";
 import { requireRoles } from "../../middlewares/role.ts";
-import { asyncHandler } from "../../utils/asyncHandler.ts";
-import { approvePayrollController, calculatePayrollController, deletePayrollController, getPayrollByIdController, getPayrollOverviewController, getPayrollsController, preparePayrollController, processPayrollController, reviewPayrollController } from "./payroll.controller.ts";
+import {
+    approvePayrollController,
+    calculatePayrollController,
+    deletePayrollController,
+    getBankScheduleController,
+    getPayrollByIdController,
+    getPayrollOverviewController,
+    getPayrollsController,
+    preparePayrollController,
+    processPayrollController,
+    reopenPayrollController,
+    reviewPayrollController,
+} from "./payroll.controller.ts";
 import { generatePayrollPayslipsController, listPayrollPayslipsController } from "../payslips/payslip.controller.ts";
 
+/* Payroll is admin/HR only. Employees see their own pay through /api/payslips/me. */
 const payrollRouter = express.Router();
+payrollRouter.use(authenticate, requireRoles("admin", "hr"));
 
-payrollRouter.get("/overview",authenticate, requireRoles("admin", "hr"),asyncHandler(getPayrollOverviewController));
-payrollRouter.post("/prepare", authenticate,requireRoles("admin", "hr"),asyncHandler(preparePayrollController));
-payrollRouter.post("/:payrollId/calculate",authenticate,requireRoles("admin", "hr"),asyncHandler(calculatePayrollController));
-payrollRouter.get("/:payrollId",authenticate, requireRoles("admin", "hr"), asyncHandler(getPayrollByIdController));
-payrollRouter.get("/",authenticate,requireRoles("admin", "hr"),getPayrollsController);
-payrollRouter.patch("/:payrollId/review",authenticate,requireRoles("admin", "hr"), asyncHandler(reviewPayrollController));
-payrollRouter.patch("/:payrollId/approve",authenticate,requireRoles("admin","hr"), asyncHandler(approvePayrollController));
-payrollRouter.post("/:payrollId/process",authenticate,requireRoles("admin","hr"), asyncHandler(processPayrollController));
-payrollRouter.delete("/:payrollId",authenticate,requireRoles("admin","hr"), asyncHandler(deletePayrollController));
-payrollRouter.get("/:payrollId/payslips", authenticate,requireRoles("admin", "hr"),asyncHandler(listPayrollPayslipsController));
-payrollRouter.post("/:payrollId/payslips/generate", authenticate,requireRoles("admin", "hr"),asyncHandler(generatePayrollPayslipsController));
+payrollRouter.get("/overview", getPayrollOverviewController);
+payrollRouter.get("/", getPayrollsController);
+payrollRouter.post("/prepare", preparePayrollController);
+
+payrollRouter.get("/:payrollId", getPayrollByIdController);
+payrollRouter.delete("/:payrollId", deletePayrollController);
+payrollRouter.post("/:payrollId/calculate", calculatePayrollController);
+payrollRouter.patch("/:payrollId/review", reviewPayrollController);
+payrollRouter.patch("/:payrollId/approve", approvePayrollController);
+payrollRouter.patch("/:payrollId/reopen", reopenPayrollController);
+payrollRouter.post("/:payrollId/process", processPayrollController);
+payrollRouter.get("/:payrollId/bank-schedule", getBankScheduleController);
+
+payrollRouter.get("/:payrollId/payslips", listPayrollPayslipsController);
+payrollRouter.post("/:payrollId/payslips/generate", generatePayrollPayslipsController);
 
 export default payrollRouter;

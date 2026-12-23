@@ -32,6 +32,8 @@ export const useCreateEmployeeSalary = () => {
       queryClient.invalidateQueries({
         queryKey: ["employees-salary"],
       });
+      // Payroll readiness depends on who has a salary.
+      queryClient.invalidateQueries({ queryKey: ["payroll"] });
     },
 
     onError: (error: AxiosError<ApiErrorResponse>) => {

@@ -24,6 +24,7 @@ async function startServer() {
         // Set ENABLE_CRON_JOBS=false on extra instances so jobs run once.
         if (process.env.ENABLE_CRON_JOBS !== 'false') {
             await import('./jobs/leaveBalance.job.ts');
+            await import('./jobs/leaveDays.job.ts');
             await import('./jobs/documentExpiry.job.ts');
             await import('./jobs/contractExpiry.job.ts');
             await import('./jobs/onboardingReminder.job.ts');

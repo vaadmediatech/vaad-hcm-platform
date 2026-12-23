@@ -2,6 +2,7 @@ import { formatShortDate } from "@/utils/date";
 import { BriefcaseBusiness, ContactRound, UserRound } from "lucide-react";
 import { EMPLOYEE_ROLE_LABELS, EMPLOYMENT_TYPE_LABELS, isFixedTerm } from "../../constants/employeeProfile";
 import type { Employee } from "../../types/employee.types";
+import { genderLabel } from "../../utils/gender";
 import ProfileSection, { DetailItem, DetailList } from "../profile/ProfileSection";
 import {
   BankDetailsCard,
@@ -78,7 +79,7 @@ const EmployeeOverview = ({ employee, onEdit }: EmployeeOverviewProps) => {
             <DetailItem label="First name" value={personal.first_name} />
             <DetailItem label="Middle name" value={personal.middle_name} />
             <DetailItem label="Last name" value={personal.last_name} />
-            <DetailItem label="Gender" value={personal.gender && <span className="capitalize">{personal.gender}</span>} />
+            <DetailItem label="Gender" value={genderLabel(personal.gender)} />
             <DetailItem label="Date of birth" value={date(personal.date_of_birth)} />
             <DetailItem label="Nationality" value={personal.nationality} />
             <DetailItem label="Personal email" value={personal.email} copyValue={personal.email} />

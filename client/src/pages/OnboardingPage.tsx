@@ -64,7 +64,7 @@ const OnboardingPage = () => {
       </header>
 
       {tabs.length > 1 && (
-        <div className="sticky top-0 z-20 -mx-1 border-b border-slate-200 bg-slate-50/90 px-1 backdrop-blur supports-[backdrop-filter]:bg-slate-50/75">
+        <div className="sticky top-0 z-20 -mx-1 border-b border-slate-200 bg-slate-50/90 px-1 backdrop-blur supports-backdrop-filter:bg-slate-50/75">
           <div role="tablist" aria-label="Onboarding sections" className="flex gap-6 overflow-x-auto">
             {tabs.map((tab) => {
               const { label, icon: Icon } = TAB_META[tab];

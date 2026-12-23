@@ -16,6 +16,8 @@ export const useDeleteSalaryHistory = (employeeId: string) => {
       await queryClient.invalidateQueries({
         queryKey: ["employee-salary-history", employeeId],
       });
+      // Payroll readiness depends on who has a salary.
+      queryClient.invalidateQueries({ queryKey: ["payroll"] });
     },
 
     onError: (error) => {

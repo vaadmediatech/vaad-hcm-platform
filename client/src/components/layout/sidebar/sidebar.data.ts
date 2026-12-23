@@ -1,9 +1,11 @@
 import {
   Building2,
   CalendarDays,
+  FileUser,
   FolderOpen,
   GraduationCap,
   LayoutDashboard,
+  Receipt,
   Settings,
   User,
   Users,
@@ -53,7 +55,11 @@ export const sidebarNavigation: Record<Role, NavSection[]> = {
     },
     {
       label: "Records",
-      items: [{ title: "Documents", icon: FolderOpen, href: "/documents" }],
+      items: [
+        { title: "Documents", icon: FolderOpen, href: "/documents" },
+        { title: "My Documents", icon: FileUser, href: "/my-documents" },
+        { title: "My Payslips", icon: Receipt, href: "/my-payslips" },
+      ],
     },
     {
       label: "Account",
@@ -82,7 +88,11 @@ export const sidebarNavigation: Record<Role, NavSection[]> = {
     },
     {
       label: "Records",
-      items: [{ title: "Documents", icon: FolderOpen, href: "/documents" }],
+      items: [
+        { title: "Documents", icon: FolderOpen, href: "/documents" },
+        { title: "My Documents", icon: FileUser, href: "/my-documents" },
+        { title: "My Payslips", icon: Receipt, href: "/my-payslips" },
+      ],
     },
     {
       label: "Account",
@@ -109,6 +119,7 @@ export const sidebarNavigation: Record<Role, NavSection[]> = {
       label: "Account",
       items: [
         { title: "My Documents", icon: FolderOpen, href: "/my-documents" },
+        { title: "My Payslips", icon: Receipt, href: "/my-payslips" },
         { title: "My Profile", icon: User, href: "/profile" },
         { title: "Settings", icon: Settings, href: "/settings" },
       ],
@@ -124,6 +135,7 @@ export const sidebarNavigation: Record<Role, NavSection[]> = {
       items: [
         { title: "My Leave", icon: CalendarDays, href: "/my-leave" },
         { title: "My Documents", icon: FolderOpen, href: "/my-documents" },
+        { title: "My Payslips", icon: Receipt, href: "/my-payslips" },
         { title: "My Onboarding", icon: GraduationCap, href: "/onboarding" },
       ],
     },

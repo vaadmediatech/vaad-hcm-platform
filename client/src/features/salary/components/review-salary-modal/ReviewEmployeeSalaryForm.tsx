@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { format, startOfDay } from "date-fns";
+import { addDays, format, max, startOfDay } from "date-fns";
 import {
     CalendarIcon,
     Loader2,
-    Plus,
-    Pencil,
-    Trash2,
+    ArrowLeft,
+    ArrowRight,
 } from "lucide-react";
+import { EarningsStep, Field, FormSteps, MoneyInput, PayPreview, PersonCard, type EarningRow } from "../shared/SalaryFormParts";
+import { money } from "../../utils/salaryUi";
 
 import type { EmployeeWithSalary } from "../../types/salary.types";
 import type { ReviewEmployeeSalaryDTO } from "../../types/salary.types";
@@ -177,6 +178,7 @@ type EarningDraft = {
 interface ReviewEmployeeSalaryFormProps {
     employee: EmployeeWithSalary;
     onSuccess: () => void;
+    onCancel: () => void;
 }
 
 const inputClassName =
@@ -204,6 +206,7 @@ const formatCurrency = (amount: number) =>
 const ReviewEmployeeSalaryForm = ({
     employee,
     onSuccess,
+    onCancel,
 }: ReviewEmployeeSalaryFormProps) => {
     const [currentStep, setCurrentStep] = useState<1 | 2>(1);
     const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -236,6 +239,7 @@ const ReviewEmployeeSalaryForm = ({
         control,
         handleSubmit,
         trigger,
+        setError,
         reset,
         formState: { errors },
     } = useForm<ReviewSalaryInput, unknown, ReviewSalaryValues>({
@@ -265,7 +269,10 @@ const ReviewEmployeeSalaryForm = ({
 
     const annualBaseSalary = Number(
         useWatch({ control, name: "annualBaseSalary" }) ?? 0
-    );
+    ) || 0;
+    const payeValue = Number(useWatch({ control, name: "paye" }) ?? 0) || 0;
+    // The current salary's first day, read as a calendar day.
+    const currentStart = currentSalary ? startOfDay(new Date(`${String(currentSalary.effectiveDate).slice(0, 10)}T12:00:00`)) : startOfDay(new Date());
 
     // Populate the form when the full salary record is loaded.
     useEffect(() => {
@@ -294,15 +301,14 @@ const ReviewEmployeeSalaryForm = ({
                         : undefined,
                 frequency: earning.frequency,
             }));
-        const currentEffectiveDate = new Date(currentSalary.effectiveDate);
+        // The new salary must start after the current one: today, or the day after it began.
+        const start = startOfDay(new Date(`${String(currentSalary.effectiveDate).slice(0, 10)}T12:00:00`));
+        const firstAllowed = max([startOfDay(new Date()), addDays(start, 1)]);
 
         reset({
             annualBaseSalary: Number(currentSalary.annualBaseSalary),
             paye: Number(currentSalary.paye),
-            effectiveDate: format(
-                currentEffectiveDate,
-                "yyyy-MM-dd"
-            ),
+            effectiveDate: format(firstAllowed, "yyyy-MM-dd"),
             additionalEarnings: customEarnings,
         });
     }, [currentSalary, reset]);
@@ -397,9 +403,12 @@ const ReviewEmployeeSalaryForm = ({
             "paye",
         ]);
 
-        if (isValid) {
-            setCurrentStep(2);
+        if (!isValid) return;
+        if (payeValue > annualBaseSalary / 12) {
+            setError("paye", { message: "PAYE can't be more than the monthly gross." });
+            return;
         }
+        setCurrentStep(2);
     };
 
     const handleBack = () => {
@@ -491,23 +500,23 @@ const ReviewEmployeeSalaryForm = ({
 
     if (isLoadingSalary) {
         return (
-            <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-gray-500">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading employee salary details...
-            </div>
+            <DialogBody>
+                <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-slate-500">
+                    <Loader2 className="size-4 animate-spin" />
+                    Loading current salary…
+                </div>
+            </DialogBody>
         );
     }
 
     if (isSalaryError || !currentSalary) {
         return (
-            <div className="space-y-3 py-5 text-center">
-                <p className="text-sm font-medium text-red-600">
-                    Unable to load this employee's salary details.
-                </p>
-                <p className="text-xs text-gray-500">
-                    Please close this window and try again.
-                </p>
-            </div>
+            <DialogBody>
+                <div className="space-y-1 py-8 text-center">
+                    <p className="text-sm font-medium text-rose-600">Couldn't load the current salary.</p>
+                    <p className="text-xs text-slate-500">Close this window and try again.</p>
+                </div>
+            </DialogBody>
         );
     }
 
@@ -516,372 +525,106 @@ const ReviewEmployeeSalaryForm = ({
             <form
                 onSubmit={(event) => {
                     event.preventDefault();
-
                     if (currentStep === 1) {
                         void handleContinue();
                         return;
                     }
-
                     void handleSubmit(onSubmit)(event);
                 }}
-                className="space-y-4"
+                className="flex min-h-0 flex-1 flex-col"
             >
-                {/* Employee information */}
-                <div className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5">
-                    <p className="text-sm font-semibold text-gray-900">
-                        {employee.employeeName}
-                    </p>
-
-                    <p className="mt-0.5 text-xs text-gray-500">
-                        {employee.employeeCode || "No employee code"}
-                    </p>
-                </div>
-
-                {/* Wizard progress */}
-                <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <span
-                                className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold text-white"
-                                style={{ backgroundColor: VAAD_BLUE }}
-                            >
-                                {currentStep}
+                <DialogBody className="space-y-5">
+                    <PersonCard
+                        person={employee}
+                        aside={
+                            <span className="shrink-0 text-right">
+                                <span className="block text-[11px] text-slate-500">Current</span>
+                                <span className="block text-sm font-semibold text-slate-900 tabular-nums">{money(currentSalary.annualBaseSalary)}</span>
                             </span>
+                        }
+                    />
 
-                            <span className="text-sm font-semibold text-gray-900">
-                                {currentStep === 1
-                                    ? "Salary Details"
-                                    : "Additional Earnings"}
-                            </span>
-                        </div>
+                    <FormSteps step={currentStep} labels={["New pay", "Extra earnings"]} />
 
-                        <span className="text-xs text-gray-500">
-                            Step {currentStep} of 2
-                        </span>
-                    </div>
-
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-gray-100">
-                        <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                                width: currentStep === 1 ? "50%" : "100%",
-                                backgroundColor: VAAD_BLUE,
-                            }}
-                        />
-                    </div>
-                </div>
-
-                {/* STEP 1: Salary details */}
-                {currentStep === 1 && (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="space-y-2">
-                            <Label htmlFor="annualBaseSalary">
-                                Annual Base Salary (₦)
-                            </Label>
-
-                            <Input
-                                id="annualBaseSalary"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                className={inputClassName}
-                                {...register("annualBaseSalary")}
-                            />
-
-                            {errors.annualBaseSalary && (
-                                <p className="text-xs text-destructive">
-                                    {errors.annualBaseSalary.message}
-                                </p>
-                            )}
-                        </div>
-
-                        <div className="space-y-2">
-                            <Label htmlFor="effectiveDate">
-                                Effective Date
-                            </Label>
-
-                            <Controller
-                                name="effectiveDate"
-                                control={control}
-                                render={({ field }) => (
-                                    <Popover
-                                        open={datePickerOpen}
-                                        onOpenChange={setDatePickerOpen}
-                                    >
-                                        <PopoverTrigger asChild>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                className="w-full justify-start border-gray-200 bg-white text-left font-normal shadow-none hover:bg-gray-50"
-                                            >
-                                                <CalendarIcon className="mr-2 h-4 w-4 text-muted-foreground" />
-
-                                                {field.value
-                                                    ? format(
-                                                        new Date(
-                                                            `${field.value}T12:00:00`
-                                                        ),
-                                                        "PPP"
-                                                    )
-                                                    : "Select effective date"}
-                                            </Button>
-                                        </PopoverTrigger>
-
-                                        <PopoverContent
-                                            className="w-auto border border-gray-200 bg-white p-0 shadow-lg"
-                                            align="start"
-                                        >
-                                            <Calendar
-                                                mode="single"
-                                                selected={
-                                                    field.value
-                                                        ? new Date(
-                                                            `${field.value}T12:00:00`
-                                                        )
-                                                        : undefined
-                                                }
-                                                disabled={(date) =>
-                                                    date <=
-                                                    startOfDay(
-                                                        new Date(
-                                                            currentSalary.effectiveDate
-                                                        )
-                                                    )
-                                                }
-                                                onSelect={(date) => {
-                                                    if (date) {
-                                                        field.onChange(
-                                                            format(
-                                                                date,
-                                                                "yyyy-MM-dd"
-                                                            )
-                                                        );
-
-                                                        setDatePickerOpen(
-                                                            false
-                                                        );
-                                                    }
-                                                }}
-                                            />
-                                        </PopoverContent>
-                                    </Popover>
-                                )}
-                            />
-
-                            {errors.effectiveDate && (
-                                <p className="text-xs text-destructive">
-                                    {errors.effectiveDate.message}
-                                </p>
-                            )}
-
-                            <p className="text-[11px] text-gray-500">
-                                The effective date must be later than the
-                                current salary's effective date.
-                            </p>
-                        </div>
-
-                        <div className="space-y-2 sm:col-span-2">
-                            <Label htmlFor="paye">Monthly PAYE (₦)</Label>
-
-                            <Input
-                                id="paye"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                className={inputClassName}
-                                {...register("paye")}
-                            />
-
-                            {errors.paye && (
-                                <p className="text-xs text-destructive">
-                                    {errors.paye.message}
-                                </p>
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                {/* STEP 2: Additional earnings */}
-                {currentStep === 2 && (
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                                <h3 className="text-sm font-semibold text-gray-900">
-                                    Custom Earnings
-                                </h3>
-
-                                <p className="text-xs text-gray-500">
-                                    Update bonuses, allowances or other
-                                    additional earnings.
-                                </p>
+                    {currentStep === 1 && (
+                        <div className="space-y-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <Field label="New annual base salary" htmlFor="annualBaseSalary" error={errors.annualBaseSalary?.message}>
+                                    <MoneyInput id="annualBaseSalary" autoFocus {...register("annualBaseSalary")} />
+                                </Field>
+                                <Field label="Monthly PAYE" htmlFor="paye" error={errors.paye?.message} hint={`Now ${money(currentSalary.paye)} a month.`}>
+                                    <MoneyInput id="paye" {...register("paye")} />
+                                </Field>
+                                <Field
+                                    label="Takes effect on"
+                                    htmlFor="effectiveDate"
+                                    error={errors.effectiveDate?.message}
+                                    hint={`Must be after ${format(currentStart, "d MMM yyyy")}, when the current salary started. The current salary ends the day before.`}
+                                    className="sm:col-span-2"
+                                >
+                                    <Controller
+                                        name="effectiveDate"
+                                        control={control}
+                                        render={({ field }) => (
+                                            <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                                                <PopoverTrigger asChild>
+                                                    <Button id="effectiveDate" type="button" variant="outline" className="h-10 w-full justify-start font-normal">
+                                                        <CalendarIcon className="size-4 text-slate-400" />
+                                                        {field.value ? format(new Date(`${field.value}T12:00:00`), "EEEE, d MMMM yyyy") : "Pick a date"}
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent className="w-auto p-0" align="start">
+                                                    <Calendar
+                                                        mode="single"
+                                                        defaultMonth={field.value ? new Date(`${field.value}T12:00:00`) : undefined}
+                                                        selected={field.value ? new Date(`${field.value}T12:00:00`) : undefined}
+                                                        disabled={(date) => date <= currentStart}
+                                                        onSelect={(date) => {
+                                                            if (date) {
+                                                                field.onChange(format(date, "yyyy-MM-dd"));
+                                                                setDatePickerOpen(false);
+                                                            }
+                                                        }}
+                                                    />
+                                                </PopoverContent>
+                                            </Popover>
+                                        )}
+                                    />
+                                </Field>
                             </div>
 
-                            <Button
-                                type="button"
-                                size="sm"
-                                onClick={handleAddEarning}
-                                className="h-8 shrink-0 text-white hover:opacity-90"
-                                style={{ backgroundColor: VAAD_BLUE }}
-                            >
-                                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                                Add earning
-                            </Button>
+                            <PayPreview annual={annualBaseSalary} paye={payeValue} before={Number(currentSalary.annualBaseSalary)} />
                         </div>
-
-                        {earningFields.length === 0 ? (
-                            <div className="flex min-h-26 flex-col items-center justify-center rounded-md border border-dashed border-gray-200 px-4 py-5 text-center">
-                                <p className="text-sm font-medium text-gray-700">
-                                    No additional earnings
-                                </p>
-
-                                <p className="mt-1 text-xs text-gray-500">
-                                    You can skip this section or add an earning.
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="divide-y divide-gray-100 rounded-md border border-gray-200">
-                                {earningFields.map((earning, index) => {
-                                    const currentEarning =
-                                        additionalEarnings?.[index];
-
-                                    if (!currentEarning) return null;
-
-                                    const isPercentage =
-                                        currentEarning.calculationType ===
-                                        "PERCENTAGE";
-
-                                    const earningValue = isPercentage
-                                        ? `${Number(currentEarning.percentage ?? 0)}%`
-                                        : formatCurrency(
-                                            Number(
-                                                currentEarning.amount ?? 0
-                                            )
-                                        );
-
-                                    const baseLabel =
-                                        calculationBaseOptions.find(
-                                            (option) =>
-                                                option.value ===
-                                                currentEarning.calculationBaseType
-                                        )?.label;
-
-                                    return (
-                                        <div
-                                            key={earning.id}
-                                            className="flex items-center justify-between gap-3 px-3 py-2.5"
-                                        >
-                                            <div className="min-w-0">
-                                                <p className="truncate text-sm font-medium text-gray-800">
-                                                    {currentEarning.name}
-                                                </p>
-
-                                                <p className="mt-0.5 text-xs text-gray-500">
-                                                    {earningValue}
-                                                    <span className="mx-1.5">
-                                                        ·
-                                                    </span>
-                                                    {currentEarning.frequency.replace(
-                                                        "_",
-                                                        " "
-                                                    )}
-
-                                                    {isPercentage && (
-                                                        <>
-                                                            <span className="mx-1.5">
-                                                                ·
-                                                            </span>
-                                                            {baseLabel ??
-                                                                "Percentage"}
-                                                        </>
-                                                    )}
-                                                </p>
-                                            </div>
-
-                                            <div className="flex shrink-0 items-center gap-1">
-                                                <Button
-                                                    type="button"
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    className="h-7 w-7 text-gray-500 hover:text-[#1078A9]"
-                                                    onClick={() =>
-                                                        handleEditEarning(index)
-                                                    }
-                                                    aria-label="Edit earning"
-                                                >
-                                                    <Pencil className="h-3.5 w-3.5" />
-                                                </Button>
-
-                                                <Button
-                                                    type="button"
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    className="h-7 w-7 text-gray-400 hover:text-red-600"
-                                                    onClick={() =>
-                                                        removeEarning(index)
-                                                    }
-                                                    aria-label="Remove earning"
-                                                >
-                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        <p className="text-[11px] leading-4 text-gray-500">
-                            Leave Allowance and 13th Month are calculated
-                            automatically by the system and are not editable
-                            here.
-                        </p>
-                    </div>
-                )}
-
-                {/* Footer */}
-                <DialogFooter inset className="flex-row items-center justify-between sm:justify-between">
-                    {currentStep === 2 ? (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={handleBack}
-                            className="h-9 border-gray-200"
-                        >
-                            Back
-                        </Button>
-                    ) : (
-                        <span className="text-xs text-gray-400">
-                            Step 1 of 2
-                        </span>
                     )}
 
-                    {currentStep === 1 ? (
-                        <Button
-                            type="button"
-                            onClick={(event) => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                void handleContinue();
-                            }}
-                            className="h-9 min-w-28 text-white hover:opacity-90"
-                            style={{ backgroundColor: VAAD_BLUE }}
-                        >
-                            Continue
+                    {currentStep === 2 && (
+                        <EarningsStep
+                            rows={earningFields.map((f, i) => ({ key: f.id, earning: additionalEarnings?.[i] as EarningRow | undefined }))}
+                            onAdd={handleAddEarning}
+                            onEdit={handleEditEarning}
+                            onRemove={removeEarning}
+                        />
+                    )}
+                </DialogBody>
+
+                <DialogFooter className="flex-row items-center justify-between sm:justify-between">
+                    {currentStep === 2 ? (
+                        <Button type="button" variant="outline" onClick={handleBack}>
+                            <ArrowLeft className="size-4" /> Back
                         </Button>
                     ) : (
-                        <Button
-                            type="submit"
-                            disabled={reviewSalaryMutation.isPending}
-                            className="h-9 min-w-32 text-white hover:opacity-90"
-                            style={{ backgroundColor: VAAD_BLUE }}
-                        >
-                            {reviewSalaryMutation.isPending && (
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            )}
-
-                            {reviewSalaryMutation.isPending
-                                ? "Saving..."
-                                : "Review Salary"}
+                        <Button type="button" variant="ghost" onClick={onCancel}>
+                            Cancel
+                        </Button>
+                    )}
+                    {currentStep === 1 ? (
+                        <Button type="button" onClick={() => void handleContinue()} className="min-w-28">
+                            Continue <ArrowRight className="size-4" />
+                        </Button>
+                    ) : (
+                        <Button type="submit" disabled={reviewSalaryMutation.isPending} className="min-w-32">
+                            {reviewSalaryMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+                            {reviewSalaryMutation.isPending ? "Saving…" : "Save new salary"}
                         </Button>
                     )}
                 </DialogFooter>

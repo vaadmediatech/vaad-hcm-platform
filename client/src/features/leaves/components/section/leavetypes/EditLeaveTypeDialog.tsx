@@ -22,6 +22,8 @@ import { Switch } from "@/components/ui/switch";
 import ButtonLoader from "@/components/common/ButtonLoader";
 import { useUpdateLeaveTypes } from "@/features/leaves/hooks/useUpdateLeaveTypes";
 import type { LeaveType } from "@/features/leaves/types/leave.types";
+import { eligibilityFrom } from "@/features/leaves/utils/leaveEligibility";
+import LeaveEligibilityFields from "./LeaveEligibilityFields";
 
 interface EditLeaveTypeDialogProps {
     leaveType: LeaveType;
@@ -47,6 +49,7 @@ const EditLeaveTypeDialog = ({
     const [carriesOver, setCarriesOver] = useState(
         leaveType.carries_over
     );
+    const [eligibility, setEligibility] = useState(() => eligibilityFrom(leaveType));
 
     const {
         mutateAsync: updateLeaveType,
@@ -80,6 +83,7 @@ const EditLeaveTypeDialog = ({
                 max_carryover_days: carriesOver
                     ? Number(maxCarryoverDays || 0)
                     : 0,
+                ...eligibility,
             });
 
             toast.success("Leave type updated successfully.");
@@ -109,7 +113,14 @@ const EditLeaveTypeDialog = ({
     };
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog
+            open={open}
+            onOpenChange={(next) => {
+                // Start from the saved rules each time the dialog opens.
+                if (next) setEligibility(eligibilityFrom(leaveType));
+                setOpen(next);
+            }}
+        >
             <DialogTrigger asChild>
                 <button
                     type="button"
@@ -287,6 +298,8 @@ const EditLeaveTypeDialog = ({
                             )}
                         </div>
                     </section>
+
+                    <LeaveEligibilityFields value={eligibility} onChange={setEligibility} disabled={isPending} />
                 </DialogBody>
 
                 {/* Footer */}

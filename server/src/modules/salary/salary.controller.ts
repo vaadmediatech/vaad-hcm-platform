@@ -7,6 +7,12 @@ import { asyncHandler } from "../../utils/asyncHandler.ts";
 import { DeleteSalaryHistoryParams } from "./salary.types.ts";
 
 
+const assertNotOwnSalary = (req: Request, employeeId: unknown) => {
+    if (req.user?.role === "hr" && employeeId === req.user.id) {
+        throw new AppError("You can't change your own salary. Ask an admin.", 403, "OWN_SALARY_NOT_ALLOWED");
+    }
+};
+
 export const getAllEmployeesSalaryController = async (
     req: Request,
     res: Response
@@ -80,6 +86,8 @@ export const createEmployeeSalaryController = async (
     res: Response
 ) => {
     const { employeeId } = req.params;
+    // HR can't set or change their own pay; an admin must.
+    assertNotOwnSalary(req, employeeId);
 
     const employeeIdValidation = z.string().uuid().safeParse(employeeId);
 
@@ -123,6 +131,8 @@ export const EmployeeSalaryReviewController = async (
     res: Response
 ) => {
     const { employeeId } = req.params;
+    // HR can't set or change their own pay; an admin must.
+    assertNotOwnSalary(req, employeeId);
 
     // 1. Validate employee ID.
     const employeeIdValidation = z.string().uuid().safeParse(employeeId);
@@ -229,6 +239,8 @@ export const deleteEmployeeSalaryHistoryController = async (
     res: Response
 ): Promise<void> => {
     const { employeeId, salaryId } = req.params;
+    // HR can't set or change their own pay; an admin must.
+    assertNotOwnSalary(req, employeeId);
 
 
     if (typeof employeeId !== "string") {

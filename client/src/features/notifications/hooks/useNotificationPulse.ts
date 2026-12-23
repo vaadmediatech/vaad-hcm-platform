@@ -5,7 +5,7 @@ import type { NotificationsPage } from "../types/notifications.types";
 
 /*
  * One small poll (newest notification + unread count) feeds both the header badge
- * and the new-notification sound, so there is a single request every 30 seconds.
+ * and the new-notification sound, so there is a single request every 10 seconds.
  */
 export const useNotificationPulse = <T = NotificationsPage>(
   select?: (page: NotificationsPage) => T
@@ -13,6 +13,6 @@ export const useNotificationPulse = <T = NotificationsPage>(
   useQuery({
     queryKey: notificationKeys.pulse(),
     queryFn: () => getNotifications({ limit: 1 }),
-    refetchInterval: 30_000,
+    refetchInterval: 10_000,
     select,
   });

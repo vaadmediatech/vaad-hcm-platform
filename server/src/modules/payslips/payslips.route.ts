@@ -1,14 +1,12 @@
 import express from "express";
 import { authenticate } from "../../middlewares/auth.ts";
-import { requireRoles } from "../../middlewares/role.ts";
-import { asyncHandler } from "../../utils/asyncHandler.ts";
-import { downloadPayslipController } from "./payslip.controller.ts";
+import { downloadPayslipController, getMyPayslipsController } from "./payslip.controller.ts";
 
-
+/* Admin/HR can download any payslip; everyone else only their own (checked in the service). */
 const payslipsRouter = express.Router();
+payslipsRouter.use(authenticate);
 
-payslipsRouter.get("/:payslipId/download", authenticate ,requireRoles("admin", "hr"),asyncHandler(downloadPayslipController));
+payslipsRouter.get("/me", getMyPayslipsController);
+payslipsRouter.get("/:payslipId/download", downloadPayslipController);
 
 export default payslipsRouter;
-
-

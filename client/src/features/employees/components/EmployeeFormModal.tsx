@@ -23,7 +23,8 @@ import { useCreateEmployee } from "../hooks/useCreateEmployee";
 import NewEmployeeCredentials, { type CreatedEmployee } from "./NewEmployeeCredentials";
 import EmploymentTypeBadge from "./EmploymentTypeBadge";
 import { Field, FieldGroup } from "./EditEmployeeModal/FormParts";
-import { inputClass } from "./EditEmployeeModal/formStyles";
+import { inputClass, selectClass } from "./EditEmployeeModal/formStyles";
+import { GENDER_OPTIONS } from "../utils/gender";
 import type { EmploymentType } from "../types/employee.types";
 
 const typeIcons: Record<EmploymentType, typeof BadgeCheck> = {
@@ -42,6 +43,7 @@ const schema = z
         email: z.email("Enter a valid email address"),
         phone: z.string().trim().optional(),
         job_title: z.string().trim().optional(),
+        gender: z.enum(["", "female", "male", "prefer_not_to_say"]),
         hire_date: z.string().min(1, "Select the start date"),
         contract_end_date: z.string().optional(),
     })
@@ -68,6 +70,7 @@ const defaults: FormValues = {
     email: "",
     phone: "",
     job_title: "",
+    gender: "",
     hire_date: "",
     contract_end_date: "",
 };
@@ -113,6 +116,7 @@ const EmployeeFormModal = () => {
                 email: values.email,
                 phone: values.phone || undefined,
                 job_title: values.job_title || undefined,
+                gender: values.gender || undefined,
                 hire_date: values.hire_date,
                 employment_type: values.employment_type,
                 contract_end_date: fixedTerm ? values.contract_end_date : undefined,
@@ -280,6 +284,14 @@ const EmployeeFormModal = () => {
                                     </Field>
                                     <Field name="phone" id="new-employee-phone" label="Phone" {...field}>
                                         <input {...controlProps("phone")} type="tel" placeholder="+234 800 000 0000" {...register("phone")} />
+                                    </Field>
+                                    <Field name="gender" id="new-employee-gender" label="Gender" hint="Some leave types depend on it." {...field}>
+                                        <select {...controlProps("gender")} className={selectClass} {...register("gender")}>
+                                            <option value="">Not recorded</option>
+                                            {GENDER_OPTIONS.map((option) => (
+                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                            ))}
+                                        </select>
                                     </Field>
                                 </FieldGroup>
 

@@ -1,290 +1,201 @@
+/** Money comes from the server as decimal strings ("123456.78"). */
+export type Money = string;
 
-export type PayrollStatus =
-  | "DRAFT"
-  | "CALCULATED"
-  | "REVIEWED"
-  | "APPROVED"
-  | "PROCESSED";
+export type PayrollStatus = "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "PROCESSED" | "CANCELLED";
 
-export interface GetPayrollsParams {
-  page?: number;
-  limit?: number;
-  year?: number;
-  month?: number;
-  status?: PayrollStatus;
-}
-
-export interface LatestPayroll {
-  month: number;
-  year: number;
-  status: PayrollStatus;
-  netPay: string | number;
-}
-
-export interface PayrollStats {
-  totalPayrolls: number;
-  totalProcessed: number;
-  totalPending: number;
-  latestPayroll: LatestPayroll | null;
-}
-
-export interface MonthlyPayroll {
-  id: string;
-  month: number;
-  year: number;
-  status: PayrollStatus;
-  totalEmployees: number;
-  totalGross: string | number;
-  totalEarnings: string | number;
-  totalPaye: string | number;
-  totalDeductions: string | number;
-  totalNetPay: string | number;
-  preparedAt: string | null;
-  createdAt: string;
-}
-
-export interface PayrollPagination {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-}
-
-export interface GetPayrollsResponse {
-    years: number[];
-    payrolls: MonthlyPayroll[];
-    pagination: PayrollPagination;
-}
-
-export interface PayrollApiResponse {
-  success: boolean;
-  message: string;
-  data: GetPayrollsResponse;
-}
-
-export interface PreparePayrollInput {
+export interface Period {
     month: number;
     year: number;
 }
 
-export interface PreparedPayroll {
-    id: string;
-    month: number;
-    year: number;
-    periodStart: string;
-    periodEnd: string;
-    status: PayrollStatus;
-    preparedBy: string;
-    preparedAt: string;
-    createdAt: string;
-    updatedAt: string;
-}
-
-export interface PreparePayrollResponse {
-    success: boolean;
-    message: string;
-    data: PreparedPayroll;
-}
-
-
-export type PayrollAmount = string | number;
-
-export interface PayrollSalaryComponent {
-    id: string;
-    payrollEmployeeId: string;
-    name: string;
-    percentage: PayrollAmount;
-    annualAmount: PayrollAmount;
-    monthlyAmount: PayrollAmount;
-}
-
-export interface PayrollEmployeeEarning {
-    id: string;
-    payrollEmployeeId: string;
-    name: string;
-    amount: PayrollAmount;
-    calculationType: "FIXED" | "PERCENTAGE";
-    percentage: PayrollAmount | null;
-    calculationBase: PayrollAmount | null;
-    calculationBaseType: "BASIC_SALARY" | null;
-    frequency: "MONTHLY" | "ANNUAL";
-}
-
-export interface PayrollEmployeeRecord {
-    id: string;
-    payrollId: string;
+export interface SkippedEmployee {
     employeeId: string;
     employeeName: string;
-    employeeNumber: string | null;
-    employeeEmail: string;
-    jobTitle: string;
-    departmentNames: string[];
-
-    annualBaseSalary: PayrollAmount;
-    monthlyGross: PayrollAmount;
-    additionalEarnings: PayrollAmount;
-    grossPay: PayrollAmount;
-    paye: PayrollAmount;
-    otherDeductions: PayrollAmount;
-    netPay: PayrollAmount;
-
-    createdAt: string;
-    updatedAt: string;
-
-    components: PayrollSalaryComponent[];
-    earnings: PayrollEmployeeEarning[];
-    payslip: unknown;
-
-    employee: {
-        avatar_url: string | null;
-        employee_code: string | null;
-    } | null;
+    reason: "SALARY_NOT_CONFIGURED" | "NO_SALARY_FOR_PAYROLL_PERIOD";
 }
 
-export interface PayrollEmployeesPagination {
+export interface PayrollTotals {
+    totalEmployees: number;
+    totalGross: Money;
+    totalEarnings: Money;
+    totalPaye: Money;
+    totalDeductions: Money;
+    totalNetPay: Money;
+}
+
+export interface PayrollSummary extends Period, PayrollTotals {
+    id: string;
+    status: PayrollStatus;
+    processedAt: string | null;
+}
+
+export interface PayrollListItem extends PayrollSummary {
+    preparedAt: string | null;
+    reviewedAt: string | null;
+    approvedAt: string | null;
+    createdAt: string;
+    skippedCount: number;
+}
+
+export interface PayrollList {
+    years: number[];
+    payrolls: PayrollListItem[];
+    pagination: Pagination;
+}
+
+export interface Pagination {
     page: number;
     limit: number;
     total: number;
     totalPages: number;
 }
 
-export interface AnnualEarningPayment {
+export interface PayrollListParams {
+    page?: number;
+    limit?: number;
+    year?: number;
+    status?: PayrollStatus;
+}
+
+export interface NamedPerson {
+    id: string;
+    name: string;
+}
+
+export interface PayrollOverview {
+    latestPayroll: PayrollSummary | null;
+    previousPayroll: PayrollSummary | null;
+    inProgressPayroll: (PayrollSummary & { reviewedBy: string | null; skippedCount: number }) | null;
+    nextPeriod: Period & { canPrepare: boolean };
+    readiness: {
+        employees: number;
+        ready: number;
+        missingSalary: NamedPerson[];
+        missingBankDetails: NamedPerson[];
+    };
+    yearToDate: { year: number; runs: number; totalGross: Money; totalPaye: Money; totalNetPay: Money };
+    trend: PayrollSummary[];
+    recentProcessedPayrolls: PayrollSummary[];
+}
+
+export interface PayrollComponentLine {
+    id: string;
+    name: string;
+    percentage: Money;
+    annualAmount: Money;
+    monthlyAmount: Money;
+}
+
+export interface PayrollEarningLine {
+    id: string;
+    name: string;
+    amount: Money;
+    calculationType: "FIXED" | "PERCENTAGE";
+    percentage: Money | null;
+    frequency: "MONTHLY" | "ANNUAL" | "ONE_TIME";
+}
+
+export type PayslipState = "PENDING" | "GENERATED" | "FAILED";
+
+export interface PayrollEmployee {
     id: string;
     employeeId: string;
-    type: "THIRTEENTH_MONTH";
-    year: number;
-    amount: PayrollAmount;
-    status: "PENDING";
-    payrollId: string;
-    paidAt: string | null;
-    createdAt: string;
-    updatedAt: string;
+    employeeName: string;
+    employeeNumber: string | null;
+    employeeEmail: string | null;
+    jobTitle: string | null;
+    departmentNames: string[];
+    annualBaseSalary: Money;
+    monthlyGross: Money;
+    additionalEarnings: Money;
+    grossPay: Money;
+    paye: Money;
+    otherDeductions: Money;
+    netPay: Money;
+    components: PayrollComponentLine[];
+    earnings: PayrollEarningLine[];
+    payslip: { id: string; status: PayslipState; generatedAt: string | null; failureReason: string | null } | null;
+    employee: { avatar_url: string | null; employee_code: string | null; status: string; has_bank_details: boolean } | null;
 }
 
-export interface PayrollDetails {
-    id: string;
-    month: number;
-    year: number;
+export interface PayrollDetails extends PayrollSummary {
     periodStart: string;
     periodEnd: string;
-    status: PayrollStatus;
-    totalEmployees: number;
-    totalGross: PayrollAmount;
-    totalEarnings: PayrollAmount;
-    totalPaye: PayrollAmount;
-    totalDeductions: PayrollAmount;
-    totalNetPay: PayrollAmount;
-    reviewedBy: string | null;
+    preparedAt: string | null;
     reviewedAt: string | null;
-    preparedBy: string;
-    approvedBy: string | null;
-    processedBy: string | null;
-    preparedAt: string;
     approvedAt: string | null;
-    processedAt: string | null;
-    createdAt: string;
-    updatedAt: string;
-    employees: PayrollEmployeeRecord[];
-    annualEarningPayments: AnnualEarningPayment[];
+    preparedByName: string | null;
+    reviewedByName: string | null;
+    approvedByName: string | null;
+    processedByName: string | null;
+    reviewedBy: string | null;
+    skippedEmployees: SkippedEmployee[];
+    missingBankDetails: number;
+    payslips: { generated: number; failed: number; pending: number };
+    employees: PayrollEmployee[];
     departments: string[];
-    pagination: PayrollEmployeesPagination;
-    skippedEmployees: SkippedPayrollEmployee[];
-}
-export interface GetPayrollByIdResponse {
-    success: boolean;
-    message: string;
-    data: {
-        payroll: PayrollDetails;
-    };
+    pagination: Pagination;
 }
 
-export interface GetPayrollByIdParams {
+export interface PayrollDetailsParams {
     search?: string;
     department?: string;
     page?: number;
     limit?: number;
 }
 
-export type SkippedPayrollEmployee = {
-  employeeId: string;
-  employeeName: string;
-  reason: "SALARY_NOT_CONFIGURED" | "NO_SALARY_FOR_PAYROLL_PERIOD";
-};
+export interface PrepareResult extends PayrollSummary {
+    calculationError: string | null;
+    skippedEmployees?: SkippedEmployee[];
+}
 
-export type CalculatedPayrollEmployee = {
-  id: string;
-  employeeId: string;
-  employeeName: string;
-  monthlyGross: string;
-  additionalEarnings: string;
-  grossPay: string;
-  paye: string;
-  otherDeductions: string;
-  netPay: string;
-};
-export type CalculatedMonthlyPayroll = {
-  id: string;
-  month: number;
-  year: number;
-  periodStart: string;
-  periodEnd: string;
-  status: "CALCULATED";
-  totalEmployees: number;
-  totalGross: string;
-  totalEarnings: string;
-  totalPaye: string;
-  totalDeductions: string;
-  totalNetPay: string;
-  employees: CalculatedPayrollEmployee[];
-};
+export type PayslipRowStatus = "READY" | "FAILED" | "NOT_CREATED";
 
-export type CalculatePayrollResult = {
-  payroll: CalculatedMonthlyPayroll;
-  skippedEmployees: SkippedPayrollEmployee[];
-};
-
-export type CalculatePayrollResponse = {
-  success: true;
-  message: string;
-  data: CalculatePayrollResult;
-};
-
-
-export type ReviewedPayroll = {
+export interface PayslipRow {
     id: string;
-    status: "REVIEWED";
-    reviewedBy: string;
-    reviewedAt: string;
-};
+    employeeId: string;
+    employeeName: string;
+    employeeNumber: string | null;
+    employeeEmail: string | null;
+    jobTitle: string | null;
+    departmentNames: string[];
+    grossPay: Money;
+    netPay: Money;
+    payslipId: string | null;
+    status: PayslipRowStatus;
+    fileName: string | null;
+    generatedAt: string | null;
+    failureReason: string | null;
+}
 
-export type ReviewPayrollResponse = {
-    success: true;
-    message: string;
-    data: ReviewedPayroll;
-};
+export interface PayslipList {
+    payroll: Period & { id: string; status: PayrollStatus; processedAt: string | null; totalEmployees: number };
+    summary: { total: number; ready: number; failed: number; missing: number };
+    payslips: PayslipRow[];
+    pagination: Pagination;
+}
 
-export type OnViewPayslips = (year: number, month: number) => void;
-
-export type ProcessedPayrollSummary = {
-    id: string;
-    month: number;
-    year: number;
+export interface GenerateResult {
+    payrollId: string;
     totalEmployees: number;
-    totalGross: PayrollAmount;
-    totalPaye: PayrollAmount;
-    totalNetPay: PayrollAmount;
-};
+    readyCount: number;
+    failedCount: number;
+}
 
-export type PayrollOverviewData = {
-    latestPayroll: ProcessedPayrollSummary | null;
-    inProgressPayroll: {
-        id: string;
-        month: number;
-        year: number;
-        status: Extract<
-            PayrollStatus,
-            "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED"
-        >;
-    } | null;
-    recentProcessedPayrolls: ProcessedPayrollSummary[];
-};
+export interface MyPayslip extends Period {
+    id: string;
+    paidAt: string | null;
+    grossPay: Money;
+    additionalEarnings: Money;
+    paye: Money;
+    otherDeductions: Money;
+    netPay: Money;
+    payslipId: string | null;
+    generatedAt: string | null;
+}
+
+export interface ApiEnvelope<T> {
+    success: boolean;
+    message: string;
+    data: T;
+}

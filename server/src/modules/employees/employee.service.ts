@@ -5,8 +5,9 @@ import { notifyMembershipChanged } from "../department/department.notifications.
 import { AppError } from "../../errors/appError.ts";
 import validator from 'validator'
 import { ActivityAction, Prisma } from "@prisma/client";
-import { FIXED_TERM_TYPES, type EmploymentType, UpdateEmployeeDTO } from "./employee.validator.ts";
+import { FIXED_TERM_TYPES, type EmploymentType, type Gender, UpdateEmployeeDTO } from "./employee.validator.ts";
 import { seedLeaveBalance } from "../leave/leave.service.ts";
+import { syncLeaveBalancesSafely } from "../leave/leave.eligibility.ts";
 import { getAvatarUrl } from "../../config/storage.ts";
 import { createNotification } from "../notifications/notification.service.ts";
 
@@ -33,6 +34,7 @@ export type CreateEmployeeType = {
     department_id?: string;
     employment_type?: EmploymentType;
     contract_end_date?: Date;
+    gender?: Gender | null;
 };
 
 const PASSWORD_SETS = [
@@ -113,6 +115,7 @@ const createEmployeeOnce = async ({
     hire_date,
     employment_type = "full-time",
     contract_end_date,
+    gender,
 }: CreateEmployeeType) => {
     return prisma.$transaction(async (tx) => {
         const existingEmployee = await tx.employee.findUnique({
@@ -166,6 +169,7 @@ const createEmployeeOnce = async ({
                 hire_date,
                 phone,
                 job_title,
+                gender: gender ?? null,
                 employee_code: employeeCode,
                 probation_end_date: probationEndDate,
                 employment_type,
@@ -1304,6 +1308,11 @@ export const updateEmployee = async ({
     });
 
     await notifyMembershipChanged(result, addedDepartmentIds, removedDepartmentIds, user.id);
+
+    // Gender, employment type, hire date or status decide which leave types apply.
+    if (["gender", "employment_type", "hire_date", "status"].some((field) => field in data)) {
+        await syncLeaveBalancesSafely({ employeeIds: [id] });
+    }
 
     // 13. Remove sensitive data before returning the employee.
     const { password_hash, ...safeEmployee } = result;

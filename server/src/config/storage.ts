@@ -69,7 +69,9 @@ export async function uploadFileToS3(
 export async function getPresignedUrl(
   key: string,
   expiresIn: number = 900,
-  fileName: string = "document"
+  fileName: string = "document",
+  /** "attachment" makes the browser download the file instead of opening it. */
+  disposition: "inline" | "attachment" = "inline"
 ): Promise<string> {
   const file = getBucket().file(key);
 
@@ -83,7 +85,7 @@ export async function getPresignedUrl(
     action: "read",
     expires: Date.now() + expiresIn * 1000,
     responseDisposition:
-      `inline; filename*=UTF-8''${safeFileName}`,
+      `${disposition}; filename*=UTF-8''${safeFileName}`,
   });
 
   return url;
@@ -130,9 +132,10 @@ export async function deleteFromStorage(
 }
 
 // Generate secure payslip download URL
+/** A 5-minute download link for a payslip PDF, saved as VAAD-<label>.pdf. */
 export const signPayslipDownload = async (
   storageKey: string,
-  payslipId: string
+  label: string
 ): Promise<string> => {
   const file = getBucket().file(storageKey);
 
@@ -142,7 +145,7 @@ export const signPayslipDownload = async (
     expires: Date.now() + 300 * 1000,
     responseType: "application/pdf",
     responseDisposition:
-      `attachment; filename="VAAD-payslip-${payslipId}.pdf"`,
+      `attachment; filename="VAAD-${label.replace(/[^\w.-]+/g, "-")}.pdf"`,
   });
 
   return url;
